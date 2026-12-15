@@ -126,6 +126,9 @@ export class Updater {
     readonly layout: Layout;
     private job: Job | null = null;
     private abort: AbortController | null = null;
+    private cleaning: Promise<void> | null = null;
+    /** Builds being removed in the background: hidden from the list and never switched to. */
+    private readonly removing = new Set<string>();
     private tail: string[] = [];
 
     constructor(private readonly options: UpdaterOptions) {
@@ -155,6 +158,7 @@ export class Updater {
 
     /** A build Discord can load: it has a record, it is the one running, or a hand install left every dist file. */
     private isComplete(name: string) {
+        if (this.removing.has(name)) return false;
         const build = join(this.layout.builds, name);
         if (readRecord(build) || name === basename(this.options.runningBuild)) return true;
         return DIST_FILES.every(file => existsSync(join(build, "dist", "desktop", file)));
@@ -163,7 +167,7 @@ export class Updater {
     status(): Status {
         const building = this.job?.state === "running" ? this.job.build : null;
         const builds = listBuilds(this.layout)
-            .filter(name => name !== building)
+            .filter(name => name !== building && !this.removing.has(name))
             .map(name => ({ ...this.info(name)!, builtAt: builtAtOf(this.layout, name), switchable: this.isComplete(name) }))
             .sort((a, b) => b.builtAt.localeCompare(a.builtAt));
         return {
@@ -312,9 +316,10 @@ export class Updater {
         return true;
     }
 
-    /** Waits for the update in progress, for tests. */
+    /** Waits for the update in progress and the cleanup after it, for tests. */
     async settle() {
         while (this.job?.state === "running") await new Promise(resolve => setTimeout(resolve, 5));
+        await this.cleaning;
     }
 
     cancel() {
@@ -358,8 +363,8 @@ export class Updater {
             } else {
                 const pnpm = await this.step("prepare", async () => {
                     // Unfinished builds left by a Discord closed mid-update go first.
-                    this.cleanUp();
-                    if (existsSync(build)) removeBuild(layout, name);
+                    await this.cleanUp();
+                    if (existsSync(build)) await removeBuild(layout, name);
                     await this.git(["-C", layout.upstream, "worktree", "prune"]);
                     await this.git(["-C", layout.upstream, "worktree", "add", "--detach", build, pins.equicord.commit]);
                     return this.pnpm(build);
@@ -438,7 +443,8 @@ export class Updater {
 
         const before = basename(current);
         if (before !== name) writeState(this.layout, { previous: before });
-        this.cleanUp();
+        // In the background: the switch is done, and Discord stays responsive while old builds go.
+        void this.cleanUp();
     }
 
     goBack() {
@@ -448,19 +454,30 @@ export class Updater {
         this.switchTo(previous);
     }
 
-    cleanUp() {
+    /** Cleanups run one after another, so a second request never races the first over the same folders. */
+    cleanUp(): Promise<void> {
+        const run = (this.cleaning ?? Promise.resolve()).then(() => this.removeOldBuilds());
+        const tracked: Promise<void> = run.finally(() => { if (this.cleaning === tracked) this.cleaning = null; });
+        this.cleaning = tracked;
+        return tracked;
+    }
+
+    private async removeOldBuilds() {
         const { layout } = this;
         const keep: Array<string | null | undefined> = [this.activeBuild(), basename(this.options.runningBuild)];
         if (this.job?.state === "running") keep.push(this.job.build);
         const builds = listBuilds(layout).map(name => ({ name, builtAt: builtAtOf(layout, name), complete: this.isComplete(name) }));
         // A file Windows holds open fails one removal. That build waits for the next cleanup; the others go now.
         for (const name of buildsToRemove(builds, keep)) {
+            this.removing.add(name);
             try {
-                removeBuild(layout, name);
+                await removeBuild(layout, name);
             } catch (error: any) {
                 console.warn(`[ImprovementsUpdater] Couldn't remove the build ${name} yet:`, error?.message ?? error);
+            } finally {
+                this.removing.delete(name);
             }
         }
-        void this.options.exec("git", ["-C", layout.upstream, "worktree", "prune"], {}).catch(() => { });
+        await this.options.exec("git", ["-C", layout.upstream, "worktree", "prune"], {}).catch(() => { });
     }
 }

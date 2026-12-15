@@ -347,6 +347,22 @@ if (process.platform !== "win32" && process.getuid?.() !== 0) {
     assert.ok(existsSync(join(layout.builds, "00000000-locked00")), "The stuck one stays for the next cleanup");
 }
 
+// Old builds go in the background: the update is ready before they're gone, and one being removed isn't offered.
+{
+    const { layout, updater } = fakeMachine();
+    const junk = join(layout.builds, "22222222-junk0000", "node_modules");
+    mkdirSync(junk, { recursive: true });
+    for (let i = 0; i < 2000; i++) writeFileSync(join(junk, `f${i}.js`), "");
+
+    updater.start();
+    while (updater.status().job?.state === "running") await new Promise(resolve => setTimeout(resolve, 1));
+    assert.equal(updater.status().job.state, "ready");
+    assert.ok(!updater.status().builds.some(build => build.name === "22222222-junk0000"), "A build being removed isn't listed");
+    assert.ok(updater.cleanUp() instanceof Promise, "Cleanup doesn't block Discord's main process");
+    await updater.settle();
+    assert.equal(existsSync(join(layout.builds, "22222222-junk0000")), false);
+}
+
 // A failing step shows where and why, leaves the loader alone, and the next update removes the unfinished build.
 {
     const { layout, resources, updater } = fakeMachine({ failAt: "tsc" });

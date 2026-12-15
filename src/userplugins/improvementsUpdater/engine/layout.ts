@@ -13,7 +13,7 @@
 //   logs\<build>.log           output of the last update of that build
 //   state.json                 the build Discord ran before the last switch
 //   update.lock                held while an update runs
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "original-fs";
+import { existsSync, mkdirSync, promises, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "original-fs";
 import { join } from "path";
 
 export const RECORD_FILE = "improvements-build.json";
@@ -125,9 +125,13 @@ export function buildsToRemove(builds: Array<{ name: string; builtAt: string; co
     return builds.map(build => build.name).filter(name => !kept.has(name));
 }
 
-/** Node's fs handles paths past Windows' 260-character limit, which pnpm's node_modules exceeds. */
+/**
+ * Node's fs handles paths past Windows' 260-character limit, which pnpm's node_modules exceeds. Asynchronous: a build
+ * holds tens of thousands of files, and a synchronous removal froze Discord's main process long enough to be closed
+ * mid-way, which left half-removed builds behind.
+ */
 export function removeBuild(layout: Layout, name: string) {
-    rmSync(join(layout.builds, name), { recursive: true, force: true, maxRetries: 3 });
+    return promises.rm(join(layout.builds, name), { recursive: true, force: true, maxRetries: 3 });
 }
 
 interface LockOwner {

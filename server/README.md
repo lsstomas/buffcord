@@ -1,6 +1,6 @@
 # Port job
 
-On a Linux server, when ImprovementsUpdater's **Implement** starts it over SSH, `daily.mjs` checks Equicord's `main` and GoLiveBypass's newest stable release against [`upstream.json`](../upstream.json). When something moved, it prepares a candidate, has an agent review and adapt it following [docs/porting.md](../docs/porting.md) and [review.md](review.md), runs every gate and publishes the candidate to `main`. Every run, including one that finds nothing, ends in `last-run.json` on the `updater-status` branch, which ImprovementsUpdater shows in Discord.
+On a Linux server, every day at 06:00 UTC and whenever ImprovementsUpdater's **Implement** starts it over SSH, `daily.mjs` checks Equicord's `main` and GoLiveBypass's newest stable release against [`upstream.json`](../upstream.json). When something moved, it prepares a candidate, has an agent review and adapt it following [docs/porting.md](../docs/porting.md) and [review.md](review.md), runs every gate and publishes the candidate to `main`. Every run, including one that finds nothing, ends in `last-run.json` on the `updater-status` branch, which ImprovementsUpdater shows in Discord.
 
 While it runs, the job writes `progress.json` in its work folder: the phase it's in (fetch upstream, port with Neon, run checks, publish), then how it ended. Implement runs `systemctl --user start --no-block equicord-improvements-daily.service` and reads that file every 3 seconds until the run ends (`engine/vps.ts` in the plugin).
 
@@ -9,7 +9,7 @@ While it runs, the job writes `progress.json` in its work folder: the phase it's
 | `daily.mjs` | The run: clones, candidate, GoLiveBypass merge, agent rounds, gates, publishing, run record |
 | `decide.mjs` | The decisions, tested in `decide.test.mjs` on fake upstream states |
 | `review.md` | The agent's instructions |
-| `systemd/` | The user service, and an optional daily timer |
+| `systemd/` | The user service and its daily timer |
 
 ## Outcomes
 
@@ -40,6 +40,6 @@ On the server, as the user that runs the job:
    ```
 
 3. **Clone:** `git clone git@github-eqi:lsstomas/equicord-improvements.git ~/.local/share/equicord-improvements-job/repo`.
-4. **Service:** copy `systemd/*` to `~/.config/systemd/user/` and run `systemctl --user daemon-reload`. `loginctl enable-linger` lets it run without a login. Implement starts it, so the timer stays off; `systemctl --user enable --now equicord-improvements-daily.timer` adds a daily run at 06:00 UTC, for porting without a click.
+4. **Service:** copy `systemd/*` to `~/.config/systemd/user/` and run `systemctl --user daemon-reload`. `loginctl enable-linger` lets it run without a login. Then `systemctl --user enable --now equicord-improvements-daily.timer`: the timer runs the job every day at 06:00 UTC, and Implement runs it on demand. Use `enable`, not only `start`: a timer that is only started doesn't come back after the server or the user's systemd restarts.
 
 To try it without publishing: `node server/daily.mjs --dry-run`, with `--base <branch>` to port a branch other than `main`. A run's log, the agent's output and the record stay in `~/.local/share/equicord-improvements-job/runs/<time>/`.
