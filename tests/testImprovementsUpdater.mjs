@@ -5,7 +5,7 @@
  */
 
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -327,6 +327,24 @@ const NEW_BUILD = "d4c6a3be-771e2e9f";
     assert.equal(updater.status().previous.name, NEW_BUILD);
     updater.goBack();
     assert.equal(updater.status().active.name, NEW_BUILD);
+}
+
+// A build that can't be removed, such as a file Windows holds open, doesn't stop the switch or the other removals.
+if (process.platform !== "win32" && process.getuid?.() !== 0) {
+    const { layout, updater } = fakeMachine();
+    const locked = join(layout.builds, "00000000-locked00", "src");
+    mkdirSync(locked, { recursive: true });
+    writeFileSync(join(locked, "held.ts"), "");
+    chmodSync(locked, 0o555);
+    mkdirSync(join(layout.builds, "11111111-unfinish", "node_modules"), { recursive: true });
+
+    updater.start();
+    await updater.settle();
+    chmodSync(locked, 0o755);
+
+    assert.equal(updater.status().job.state, "ready", JSON.stringify(updater.status().job.failure));
+    assert.equal(existsSync(join(layout.builds, "11111111-unfinish")), false, "The builds after the stuck one still go");
+    assert.ok(existsSync(join(layout.builds, "00000000-locked00")), "The stuck one stays for the next cleanup");
 }
 
 // A failing step shows where and why, leaves the loader alone, and the next update removes the unfinished build.

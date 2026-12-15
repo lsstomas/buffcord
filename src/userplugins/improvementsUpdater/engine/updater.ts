@@ -453,7 +453,14 @@ export class Updater {
         const keep: Array<string | null | undefined> = [this.activeBuild(), basename(this.options.runningBuild)];
         if (this.job?.state === "running") keep.push(this.job.build);
         const builds = listBuilds(layout).map(name => ({ name, builtAt: builtAtOf(layout, name), complete: this.isComplete(name) }));
-        for (const name of buildsToRemove(builds, keep)) removeBuild(layout, name);
+        // A file Windows holds open fails one removal. That build waits for the next cleanup; the others go now.
+        for (const name of buildsToRemove(builds, keep)) {
+            try {
+                removeBuild(layout, name);
+            } catch (error: any) {
+                console.warn(`[ImprovementsUpdater] Couldn't remove the build ${name} yet:`, error?.message ?? error);
+            }
+        }
         void this.options.exec("git", ["-C", layout.upstream, "worktree", "prune"], {}).catch(() => { });
     }
 }
