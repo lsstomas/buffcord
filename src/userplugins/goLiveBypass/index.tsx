@@ -71,29 +71,6 @@ interface PluginUpdateStatus {
     lastError: string | null;
 }
 
-interface PluginUpdateCheckResult {
-    ok: boolean;
-    current?: string;
-    channel?: PluginUpdateChannel;
-    latest?: string;
-    available?: boolean;
-    pending?: boolean;
-    pendingChannel?: PluginUpdateChannel;
-    error?: string;
-}
-
-interface PluginUpdateResult {
-    ok: boolean;
-    updated: boolean;
-    current?: string;
-    latest?: string;
-    channel?: PluginUpdateChannel;
-    pending?: boolean;
-    pendingChannel?: PluginUpdateChannel;
-    reloadRequired?: boolean;
-    error?: string;
-}
-
 interface PluginUpdateNative {
     configurePluginUpdates?: (input: unknown) => Promise<{ enabled: boolean; channel: PluginUpdateChannel }>;
     getPluginUpdateStatus?: () => Promise<PluginUpdateStatus>;
@@ -147,11 +124,9 @@ const GatewayConnectionStore: { isConnected(): boolean; } = findStoreLazy("Gatew
 
 const VIDEO_GUARD = "2026-08-video-guard";
 
-const PLUGIN_VERSION = "2.0.13-improvements.3";
+const PLUGIN_VERSION = "2.0.13-improvements.4";
 const PLUGIN_UPDATE_STATUS_POLL_INTERVAL_MS = 15_000;
 const PLUGIN_UPDATE_STATUS_TIMEOUT_MS = 10_000;
-const PLUGIN_UPDATE_CHECK_TIMEOUT_MS = 2 * 60_000 + 15_000;
-const PLUGIN_UPDATE_INSTALL_TIMEOUT_MS = 3 * 60_000;
 const CUSTOM_WIREGUARD_VALIDATION_TIMEOUT_MS = 30_000;
 const PLUGIN_UPDATE_DEFER_MS = 6 * 60 * 60 * 1_000;
 
@@ -351,11 +326,6 @@ function pluginUpdateErrorContext(current: unknown, channel: unknown, error: unk
     const normalizedChannel = normalizedUpdateChannel(channel);
     const detail = error.trim().slice(0, 240);
     return { key: `${normalizedChannel}:${currentVersion}:${detail}`, currentVersion, channel: normalizedChannel, detail };
-}
-
-function suppressPluginUpdateFailure(current: unknown, channel: unknown, error: unknown): void {
-    const context = pluginUpdateErrorContext(current, channel, error);
-    if (context) lastSuppressedUpdateErrorKey = context.key;
 }
 
 function notifyPluginUpdateFailure(current: unknown, channel: unknown, error: unknown): void {
@@ -1896,257 +1866,6 @@ function AboutPlugin() {
     );
 }
 
-function PluginUpdateSettings() {
-    const { updateChannel, autoUpdate } = settings.use(["updateChannel", "autoUpdate"]);
-    const [state, setState] = useState<{ label: string; tone: "neutral" | "success" | "warning"; available?: boolean }>({
-        label: `v${PLUGIN_VERSION} installed`, tone: "neutral", available: false
-    });
-    const [status, setStatus] = useState<PluginUpdateStatus | null>(null);
-    const [busy, setBusy] = useState(false);
-    const [operation, setOperation] = useState<"checking" | "updating" | null>(null);
-    const mountedRef = React.useRef(false);
-    const policyRevisionRef = React.useRef(0);
-    const statusRequestRef = React.useRef(0);
-    const operationIdRef = React.useRef(0);
-    const operationBusyRef = React.useRef(false);
-    const selectedUpdatePolicy = {
-        enabled: autoUpdate,
-        channel: normalizedUpdateChannel(updateChannel),
-    };
-
-    const isCurrent = (revision: number) => mountedRef.current && revision === policyRevisionRef.current;
-
-    const refreshStatus = async (revision = policyRevisionRef.current, options?: { preserveAvailable?: boolean }): Promise<PluginUpdateStatus | null> => {
-        if (!isCurrent(revision)) return null;
-        const request = ++statusRequestRef.current;
-        const statusRequest = readPluginUpdateStatus();
-        if (!statusRequest) return null;
-        const isRequestCurrent = () => isCurrent(revision) && request === statusRequestRef.current;
-        try {
-            const next = await statusRequest;
-            if (!isRequestCurrent()) return null;
-            if (!pluginUpdateStatusMatchesPolicy(next, selectedUpdatePolicy)) return null;
-            setStatus(next);
-            if (next.lastError) {
-                notifyPluginUpdateFailure(next.current, next.channel, next.lastError);
-            } else {
-                lastNotifiedUpdateErrorKey = null;
-                lastSuppressedUpdateErrorKey = null;
-            }
-            if (next.pending) {
-                notifyPendingPluginUpdate(next.current, next.pendingVersion, next.pendingChannel || next.channel);
-                const version = next.pendingVersion ? `v${next.pendingVersion}` : "the new version";
-                setState({ label: `${version} is ready. Reload Discord`, tone: "warning", available: false });
-            } else if (next.lastError) {
-                setState({ label: `v${next.current || PLUGIN_VERSION} · update failed`, tone: "neutral", available: false });
-            } else if (!options?.preserveAvailable) {
-                setState(prev => ({ label: prev.label, tone: prev.tone, available: false }));
-            }
-            return next;
-        } catch (error) {
-            if (isRequestCurrent()) {
-                recordRendererError("Falha ao consultar o estado do updater do plugin", error);
-                setState(prev => ({ ...prev, available: false }));
-            }
-            return null;
-        }
-    };
-
-    const beginOperation = (nextOperation: "checking" | "updating") => {
-        if (!Native || busy || operationBusyRef.current) return null;
-        const operationRevision = policyRevisionRef.current;
-        const operationId = ++operationIdRef.current;
-        operationBusyRef.current = true;
-        setBusy(true);
-        setOperation(nextOperation);
-        return { operationRevision, operationId };
-    };
-
-    const check = async () => {
-        const native = Native;
-        if (!native) return;
-        const operation = beginOperation("checking");
-        if (!operation) return;
-        const { operationRevision, operationId } = operation;
-        const isOperationMounted = () => isCurrent(operationRevision) && operationId === operationIdRef.current;
-        try {
-            const result = await withTimeout(
-                () => native.checkPluginUpdate(selectedUpdatePolicy),
-                PLUGIN_UPDATE_CHECK_TIMEOUT_MS,
-                "The update check timed out.",
-            ) as PluginUpdateCheckResult;
-            if (!isOperationMounted()) return;
-            const current = result.current || PLUGIN_VERSION;
-            let isAvailable = false;
-            if (!result.ok) {
-                const detailText = result.error || "The updater refused the check.";
-                suppressPluginUpdateFailure(result.current, result.channel || selectedUpdatePolicy.channel, detailText);
-                const detail = result.error ? ` · ${result.error.slice(0, 48)}` : "";
-                setState({ label: `v${current} · check failed${detail}`, tone: "neutral", available: false });
-            } else if (result.pending) {
-                const version = result.latest ? `v${result.latest}` : "the new version";
-                notifyPendingPluginUpdate(result.current, result.latest, result.pendingChannel || result.channel || selectedUpdatePolicy.channel);
-                setState({ label: `${version} is ready. Reload Discord`, tone: "warning", available: false });
-            } else if (result.available) {
-                isAvailable = true;
-                setState({ label: `v${current} · v${result.latest || "new"} available`, tone: "warning", available: true });
-            } else {
-                setState({ label: `v${current} · up to date`, tone: "success", available: false });
-            }
-            await refreshStatus(operationRevision, { preserveAvailable: isAvailable });
-            if (!isOperationMounted()) return;
-        } catch (error) {
-            if (isOperationMounted()) {
-                const detailText = error instanceof Error ? error.message : String(error);
-                const currentVersion = status?.current || PLUGIN_VERSION;
-                suppressPluginUpdateFailure(currentVersion, status?.channel || selectedUpdatePolicy.channel, detailText);
-                const detail = error instanceof Error ? ` · ${error.message.slice(0, 48)}` : "";
-                setState({ label: `v${currentVersion} · check failed${detail}`, tone: "neutral", available: false });
-            }
-        } finally {
-            if (operationId === operationIdRef.current) operationBusyRef.current = false;
-            if (isOperationMounted()) {
-                setBusy(false);
-                setOperation(null);
-            }
-        }
-    };
-
-    useEffect(() => {
-        mountedRef.current = true;
-        return () => {
-            mountedRef.current = false;
-            policyRevisionRef.current++;
-            operationIdRef.current++;
-            operationBusyRef.current = false;
-        };
-    }, []);
-
-    useEffect(() => {
-        const revision = ++policyRevisionRef.current;
-        let disposed = false;
-        const isRevisionCurrent = () => !disposed && isCurrent(revision);
-        setState({
-            label: `v${status?.current || PLUGIN_VERSION} · installed`,
-            tone: "neutral",
-            available: false
-        });
-        const configure = async () => {
-            try {
-                const configureUpdates = Native?.configurePluginUpdates;
-                if (typeof configureUpdates === "function") {
-                    await configureUpdates({
-                        enabled: autoUpdate,
-                        channel: normalizedUpdateChannel(updateChannel)
-                    });
-                }
-                if (isRevisionCurrent()) await refreshStatus(revision);
-            } catch (error) {
-                if (isRevisionCurrent()) recordRendererError("Falha ao configurar o updater do plugin", error);
-            }
-        };
-        void configure();
-
-        const timer = setInterval(() => {
-            if (isRevisionCurrent()) void refreshStatus(revision);
-        }, PLUGIN_UPDATE_STATUS_POLL_INTERVAL_MS);
-        return () => {
-            disposed = true;
-            policyRevisionRef.current++;
-            statusRequestRef.current++;
-            operationIdRef.current++;
-            operationBusyRef.current = false;
-            if (mountedRef.current) {
-                setBusy(false);
-                setOperation(null);
-            }
-            clearInterval(timer);
-        };
-    }, [updateChannel, autoUpdate]);
-
-    const update = async () => {
-        const native = Native;
-        if (!native) return;
-        const operation = beginOperation("updating");
-        if (!operation) return;
-        const { operationRevision, operationId } = operation;
-        const isOperationMounted = () => isCurrent(operationRevision) && operationId === operationIdRef.current;
-        let failureContext: { current?: string; channel: PluginUpdateChannel; detail: string } | null = null;
-        try {
-            const result = await withTimeout(
-                () => native.updatePlugin(selectedUpdatePolicy),
-                PLUGIN_UPDATE_INSTALL_TIMEOUT_MS,
-                "The plugin update timed out.",
-            ) as PluginUpdateResult;
-            if (!isOperationMounted()) return;
-            if (!result.ok) {
-                const detail = result.error || "The updater refused the update.";
-                failureContext = { current: result.current, channel: result.channel || selectedUpdatePolicy.channel, detail };
-                suppressPluginUpdateFailure(failureContext.current, failureContext.channel, failureContext.detail);
-                setState({ label: `v${result.current || PLUGIN_VERSION} · update failed`, tone: "warning", available: false });
-                throw new Error(detail);
-            }
-            if (result.updated || result.pending || result.reloadRequired) {
-                const version = result.latest || result.current;
-                notifyPendingPluginUpdate(result.current, version, result.pendingChannel || result.channel || selectedUpdatePolicy.channel);
-                setState({
-                    label: version ? `v${version} is ready. Reload Discord` : "Update ready. Reload Discord",
-                    tone: "warning",
-                    available: false
-                });
-                await refreshStatus(operationRevision);
-                if (!isOperationMounted()) return;
-            } else {
-                setState({ label: `v${result.current || PLUGIN_VERSION} · up to date`, tone: "success", available: false });
-            }
-        } catch (error) {
-            if (isOperationMounted()) {
-                const detail = error instanceof Error ? error.message : String(error);
-                const currentVersion = failureContext?.current || status?.current || PLUGIN_VERSION;
-                suppressPluginUpdateFailure(
-                    currentVersion,
-                    failureContext?.channel || status?.channel || selectedUpdatePolicy.channel,
-                    failureContext?.detail || detail,
-                );
-                setState({ label: `v${currentVersion} · update failed`, tone: "warning", available: false });
-                showToast(`GoLiveBypass couldn't update: ${detail}`, "failure");
-            }
-        } finally {
-            if (operationId === operationIdRef.current) operationBusyRef.current = false;
-            if (isOperationMounted()) {
-                setBusy(false);
-                setOperation(null);
-            }
-        }
-    };
-
-    const channelLabel = updateChannel === "beta" ? "Beta channel" : "Stable channel";
-    const checkedLabel = typeof status?.lastCheckedAt === "number"
-        ? ` · checked ${new Date(status.lastCheckedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
-        : "";
-    const operationLabel = operation === "checking"
-        ? "Checking for updates…"
-        : operation === "updating"
-            ? "Downloading and preparing the update…"
-            : state.label;
-
-    return (
-        <div className="vc-glb-update" role="status" aria-live="polite" aria-busy={busy} aria-atomic="true">
-            <div className="vc-glb-update-copy">
-                <strong>{operationLabel}</strong>
-                <p>{channelLabel} · auto-update {autoUpdate ? "on" : "off"}{checkedLabel}</p>
-                {status?.pending && <p>Update {status.pendingVersion ? `v${status.pendingVersion}` : ""} is ready. Reload Discord to apply it.</p>}
-                {state.available && <p>Updating replaces this custom panel.</p>}
-                {status?.lastError && <p>Last updater error: {status.lastError.slice(0, 240)}</p>}
-            </div>
-            <div className="vc-glb-row">
-                <Button variant="secondary" size="small" onClick={() => void check()} disabled={busy}>{busy ? "Working…" : "Check"}</Button>
-                {state.available && <Button size="small" onClick={() => void update()} disabled={busy}>Update</Button>}
-            </div>
-        </div>
-    );
-}
-
 const settings = definePluginSettings({
     voiceRegion: {
         type: OptionType.COMPONENT,
@@ -2651,7 +2370,6 @@ function ControlPanelHost({ modalProps }: { modalProps: RenderModalProps; }) {
             controller={controller}
             unavailable={!Native}
             regions={<><div className="vc-glb-field"><span>Voice region</span><VoiceRegionPicker /></div><div className="vc-glb-field"><span>Go Live region</span><StreamRegionPicker /></div></>}
-            updates={<PluginUpdateSettings />}
             runSetup={() => {
                 modalProps.onClose();
                 openPluginOnboarding();
@@ -3290,8 +3008,10 @@ export default definePlugin({
 
         const configure = Native?.configurePluginUpdates;
         if (typeof configure === "function") {
+            // ImprovementsUpdater brings GoLiveBypass releases through the port, which keeps the local changes; this
+            // plugin's own updater would download upstream's files over them, so it stays off whatever the setting says.
             void configure({
-                enabled: settings.store.autoUpdate !== false,
+                enabled: false,
                 channel: normalizedUpdateChannel(settings.store.updateChannel)
             }).catch(error => {
                 if (isLifecycleCurrent()) recordRendererError("Falha ao configurar o updater do plugin", error);

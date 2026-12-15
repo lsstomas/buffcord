@@ -34,7 +34,7 @@ Run these in a GoLiveBypass clone with tags. `new` is the newest stable release 
 2. **Text that the code reads back.** After translating messages (see **Keep local**), search the merged code for regexes and `includes` that match message text, and make them match the English text. In the 2.0.21 port, upstream's retry looked for `Timeout ao baixar`, which never matched the translated `Timed out downloading`. Done when every changed message has been searched for.
 3. **Helper.** Set `goLiveBypass.protonHelper.url` to the new release's `proton-confgen-*-win-x64.exe` asset and `sha256` to its digest from `gh release view <new> -R bezumiya/GoLiveBypass --json assets`. Download the file and compare its SHA-256 with that digest.
 4. **Pins.** Set `goLiveBypass.release` to `new`. Remove every merged file from `olderMergeBases`. A file left on an older base stays listed, and `UPSTREAM.md` says why.
-5. **Local revision.** Raise `version` in the bundle's `manifest.json` (`2.0.13-improvements.2` becomes `2.0.13-improvements.3`). Add the release to `UPSTREAM.md`'s first paragraph, and add a paragraph for the new local revision to the GoLiveBypass section of `README.md` that says in user terms what changed.
+5. **Local revision.** Raise `version` in the bundle's `manifest.json` (`2.0.13-improvements.3` becomes `2.0.13-improvements.4`), in `manifest.json` and in `PLUGIN_VERSION` of `index.tsx` and `native.ts`. Add the release to `UPSTREAM.md`'s first paragraph, and add a paragraph for the new local revision to the GoLiveBypass section of `README.md` that says in user terms what changed.
 
 ### Keep local
 
@@ -48,7 +48,7 @@ These local changes hold through every merge. When upstream changes the same cod
 - **WireSock service permissions:** the user's account starts and stops the service after the first activation, so Go Live asks for elevation once.
 - **`Update.exe` stays outside the tunnel.**
 - **Startup probing:** up to eight probes per new route, a grace period before stopping the service, and the probe diagnostics in the local log.
-- **Auto-update stays off by default**, because an update would replace this copy.
+- **The plugin's own updater stays off and out of the panel.** `start` configures it with `enabled: false` whatever `autoUpdate` says, and `PluginUpdateSettings` and the Advanced tab's **Updates** group don't come back: an update from upstream would replace this copy, and the port brings new releases.
 - **Equicord's current APIs**, such as `Button` and `showToast`, in place of the ones upstream uses.
 
 ## Windows checklist

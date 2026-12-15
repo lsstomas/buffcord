@@ -462,7 +462,7 @@ function ToggleRow({ label, checked, onChange, disabled }: { label: string; chec
     );
 }
 
-function AdvancedTab({ controller, regions, updates, runSetup }: { controller: ControlPanelController; regions: ReactNode; updates: ReactNode; runSetup(): void; }) {
+function AdvancedTab({ controller, regions, runSetup }: { controller: ControlPanelController; regions: ReactNode; runSetup(): void; }) {
     const { customMode, protonCountry, protonFreeOnly, protonAutoPing, busy, optimizing, applyingServer, status } = controller;
     const locked = busy || optimizing || applyingServer !== null;
     const modeLocked = Boolean(status?.active) || locked;
@@ -494,10 +494,6 @@ function AdvancedTab({ controller, regions, updates, runSetup }: { controller: C
                 {regions}
             </div>
             <div className="vc-glb-group">
-                <h4>Updates</h4>
-                {updates}
-            </div>
-            <div className="vc-glb-group">
                 <h4>Troubleshooting</h4>
                 <p className="vc-glb-hint">Use Restore network if the tunnel won't turn off or Discord stops connecting.</p>
                 <div className="vc-glb-row">
@@ -517,11 +513,10 @@ const TABS: { id: PanelTab; label: string; }[] = [
     { id: "advanced", label: "Advanced" },
 ];
 
-export function ControlPanel({ modalProps, controller, regions, updates, unavailable, runSetup }: {
+export function ControlPanel({ modalProps, controller, regions, unavailable, runSetup }: {
     modalProps: RenderModalProps;
     controller: ControlPanelController;
     regions: ReactNode;
-    updates: ReactNode;
     unavailable: boolean;
     runSetup(): void;
 }) {
@@ -549,7 +544,7 @@ export function ControlPanel({ modalProps, controller, regions, updates, unavail
                     <div role="tabpanel" className="vc-glb-tabpanel">
                         {tab === "route" && <RouteTab controller={controller} openTab={setTab} />}
                         {tab === "account" && <AccountTab controller={controller} />}
-                        {tab === "advanced" && <AdvancedTab controller={controller} regions={regions} updates={updates} runSetup={runSetup} />}
+                        {tab === "advanced" && <AdvancedTab controller={controller} regions={regions} runSetup={runSetup} />}
                     </div>
                 </section>
             </div>
