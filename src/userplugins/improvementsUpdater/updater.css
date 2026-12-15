@@ -21,8 +21,7 @@
 }
 
 .vc-iu-panel code,
-.vc-iu-build-name,
-.vc-iu-card-sub {
+.vc-iu-cell-sub {
     font-family: var(--font-code, monospace);
 }
 
@@ -86,6 +85,8 @@
     background: var(--iu-danger);
 }
 
+.vc-iu-tab-dot-alert { background: var(--iu-warn); }
+
 .vc-iu-content {
     display: flex;
     flex-direction: column;
@@ -100,45 +101,100 @@
     to { opacity: 1; transform: none; }
 }
 
-.vc-iu-track {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 28px minmax(0, 1fr) 28px minmax(0, 1fr);
-}
+/* Updates: the status line, the pipeline and the two stages. */
 
-.vc-iu-card {
+.vc-iu-updates {
     display: flex;
     flex-direction: column;
-    min-width: 0;
-    padding: 14px;
+    gap: 18px;
+}
+
+.vc-iu-status {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 14px;
     border: 1px solid var(--iu-line);
     border-radius: 8px;
     background: var(--iu-surface);
-    transition: border-color 0.2s;
+    transition: background 0.2s, border-color 0.2s;
 }
 
-.vc-iu-card-warn { border-color: rgb(240 178 50 / 40%); }
-.vc-iu-card-brand { border-color: rgb(88 101 242 / 55%); }
-
-.vc-iu-card-label {
-    color: var(--iu-muted);
-    font-size: 11px;
-    font-weight: 700;
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
+.vc-iu-status-text {
+    display: flex;
+    flex-direction: column;
+    flex-grow: 1;
+    color: var(--iu-strong);
+    font-weight: 600;
 }
 
-.vc-iu-card-version {
-    margin-top: 6px;
+.vc-iu-status-text .vc-iu-muted { font-weight: 400; }
+
+.vc-iu-status-dot {
+    flex: none;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: #4e5058;
+}
+
+.vc-iu-status-good { border-color: rgb(35 165 90 / 45%); background: rgb(35 165 90 / 10%); }
+.vc-iu-status-good .vc-iu-status-dot { background: var(--iu-good); box-shadow: 0 0 0 4px rgb(35 165 90 / 22%); }
+.vc-iu-status-action { border-color: rgb(88 101 242 / 50%); background: rgb(88 101 242 / 10%); }
+.vc-iu-status-action .vc-iu-status-dot { background: var(--iu-brand); }
+.vc-iu-status-busy { border-color: rgb(88 101 242 / 50%); background: rgb(88 101 242 / 10%); }
+.vc-iu-status-busy .vc-iu-status-dot { background: var(--iu-brand); animation: vc-iu-pulse 1.2s ease-in-out infinite alternate; }
+.vc-iu-status-warn { border-color: rgb(240 178 50 / 45%); background: rgb(240 178 50 / 8%); }
+.vc-iu-status-warn .vc-iu-status-dot { background: var(--iu-warn); }
+
+@keyframes vc-iu-pulse {
+    from { opacity: 0.35; }
+    to { opacity: 1; }
+}
+
+.vc-iu-pipeline {
+    display: grid;
+    grid-template-columns: 150px minmax(0, 1fr) 44px minmax(0, 1fr) 44px minmax(0, 1fr);
+    align-items: stretch;
+    row-gap: 8px;
+}
+
+.vc-iu-col {
+    display: flex;
+    flex-direction: column;
+    color: var(--iu-strong);
+    font-weight: 600;
+}
+
+.vc-iu-row-name {
+    display: flex;
+    align-items: center;
+    color: var(--iu-strong);
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.vc-iu-cell {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+    padding: 10px 12px;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    background: var(--iu-surface);
+    transition: background 0.2s, border-color 0.2s;
+}
+
+.vc-iu-cell-version {
     overflow: hidden;
     color: var(--iu-strong);
-    font-size: 20px;
-    font-weight: 700;
+    font-weight: 600;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
 
-.vc-iu-card-sub {
-    margin-top: 2px;
+.vc-iu-cell-sub {
     overflow: hidden;
     color: var(--iu-muted);
     font-size: 12px;
@@ -146,9 +202,136 @@
     white-space: nowrap;
 }
 
-.vc-iu-badge {
-    align-self: flex-start;
-    margin-top: 10px;
+.vc-iu-cell-warn { border-color: rgb(240 178 50 / 45%); background: rgb(240 178 50 / 10%); }
+.vc-iu-cell-brand { border-color: rgb(88 101 242 / 55%); background: rgb(88 101 242 / 14%); }
+.vc-iu-cell-good { border-color: rgb(35 165 90 / 45%); background: rgb(35 165 90 / 10%); }
+.vc-iu-cell-faded { opacity: 0.55; }
+
+.vc-iu-arrow {
+    display: grid;
+    place-items: center;
+    transition: color 0.2s;
+}
+
+.vc-iu-arrow-same { color: rgb(35 165 90 / 70%); }
+.vc-iu-arrow-gap { color: var(--iu-warn); }
+.vc-iu-arrow-none { color: #4e5058; }
+
+.vc-iu-stages {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+}
+
+.vc-iu-stage {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+    min-height: 128px;
+    padding: 14px;
+    border: 1px solid var(--iu-line);
+    border-radius: 8px;
+    background: var(--iu-surface);
+    transition: background 0.2s, border-color 0.2s;
+}
+
+.vc-iu-stage-title { color: var(--iu-strong); font-weight: 600; }
+
+.vc-iu-stage-body {
+    display: flex;
+    flex-direction: column;
+    flex-grow: 1;
+    align-self: stretch;
+    gap: 6px;
+    font-size: 13px;
+}
+
+.vc-iu-stage-body p { margin: 0; }
+.vc-iu-stage-action,
+.vc-iu-stage-busy { border-color: rgb(88 101 242 / 50%); background: rgb(88 101 242 / 10%); }
+.vc-iu-stage-good { border-color: rgb(35 165 90 / 35%); background: rgb(35 165 90 / 6%); }
+.vc-iu-stage-warn { border-color: rgb(240 178 50 / 40%); background: rgb(240 178 50 / 8%); }
+
+/* Builds: a timeline, newest first. */
+
+.vc-iu-builds {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.vc-iu-builds > p { margin: 0; font-size: 13px; }
+
+.vc-iu-timeline {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.vc-iu-tl {
+    display: flex;
+    gap: 14px;
+}
+
+.vc-iu-tl-rail {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    align-items: center;
+    width: 16px;
+}
+
+.vc-iu-tl-rail > span {
+    width: 2px;
+    background: #3f4147;
+}
+
+.vc-iu-tl-rail > span:first-child { height: 18px; }
+.vc-iu-tl-rail > span:last-child { flex-grow: 1; }
+.vc-iu-tl-rail > span.vc-iu-tl-none { background: transparent; }
+
+.vc-iu-tl-rail > i {
+    flex: none;
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: var(--iu-tl, #4e5058);
+    box-shadow: 0 0 0 3px var(--modal-background, #313338), 0 0 0 4px var(--iu-tl, #4e5058);
+}
+
+.vc-iu-tl-run { --iu-tl: var(--iu-good); }
+.vc-iu-tl-next { --iu-tl: var(--iu-brand); }
+.vc-iu-tl-back { --iu-tl: #b5bac1; }
+.vc-iu-tl-bad { --iu-tl: var(--iu-danger); }
+
+.vc-iu-tl-card {
+    display: flex;
+    flex-direction: column;
+    flex-grow: 1;
+    gap: 6px;
+    min-width: 0;
+    margin-bottom: 10px;
+    padding: 12px 14px;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    background: var(--iu-surface);
+}
+
+.vc-iu-tl-run .vc-iu-tl-card { border-color: rgb(35 165 90 / 40%); background: rgb(35 165 90 / 8%); }
+.vc-iu-tl-next .vc-iu-tl-card { border-color: rgb(88 101 242 / 45%); }
+.vc-iu-tl-bad .vc-iu-tl-card { opacity: 0.7; }
+
+.vc-iu-tl-head {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.vc-iu-tl-title { color: var(--iu-strong); font-weight: 600; }
+.vc-iu-grow { flex-grow: 1; }
+
+.vc-iu-tag {
     padding: 2px 8px;
     border-radius: 999px;
     font-size: 12px;
@@ -156,54 +339,12 @@
     white-space: nowrap;
 }
 
-.vc-iu-build .vc-iu-badge { margin-top: 0; align-self: center; }
-.vc-iu-badge-neutral { background: rgb(255 255 255 / 8%); color: var(--iu-text); }
-.vc-iu-badge-warn { background: rgb(240 178 50 / 16%); color: var(--iu-warn); }
-.vc-iu-badge-good { background: rgb(35 165 90 / 16%); color: #3ec97a; }
-.vc-iu-badge-brand { background: rgb(88 101 242 / 22%); color: #a5adff; }
+.vc-iu-tag-run { background: rgb(35 165 90 / 16%); color: #3ec97a; }
+.vc-iu-tag-next { background: rgb(88 101 242 / 22%); color: #a5adff; }
+.vc-iu-tag-back { background: rgb(255 255 255 / 8%); color: var(--iu-text); }
+.vc-iu-tag-old { background: rgb(255 255 255 / 6%); color: var(--iu-muted); }
+.vc-iu-tag-bad { background: rgb(242 63 67 / 16%); color: #ff8a8d; }
 
-.vc-iu-arrow {
-    display: grid;
-    place-items: center;
-    color: #4e5058;
-    transition: color 0.2s;
-}
-
-.vc-iu-arrow-active { color: var(--iu-warn); }
-
-.vc-iu-box {
-    padding: 14px 16px;
-    border: 1px solid var(--iu-line);
-    border-radius: 8px;
-    background: var(--iu-surface);
-}
-
-.vc-iu-box-warn { border-color: rgb(240 178 50 / 35%); background: rgb(240 178 50 / 6%); }
-.vc-iu-box-good { border-color: rgb(35 165 90 / 35%); background: rgb(35 165 90 / 6%); }
-
-.vc-iu-box-title,
-.vc-iu-box-head {
-    color: var(--iu-strong);
-    font-weight: 600;
-}
-
-.vc-iu-box-head {
-    display: flex;
-    justify-content: space-between;
-    gap: 12px;
-}
-
-.vc-iu-box-body {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 8px;
-    margin-top: 6px;
-    color: var(--iu-text);
-    font-size: 13px;
-}
-
-.vc-iu-box-body p { margin: 0; }
 .vc-iu-summary { white-space: pre-line; }
 
 .vc-iu-commits {
@@ -232,7 +373,7 @@
     display: flex;
     flex-direction: column;
     gap: 8px;
-    margin: 10px 0 0;
+    margin: 4px 0 0;
     padding: 0;
     list-style: none;
 }
@@ -271,27 +412,6 @@
     box-shadow: 0 0 0 4px rgb(88 101 242 / 25%);
 }
 
-.vc-iu-builds {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-}
-
-.vc-iu-builds > p { margin: 0 0 4px; font-size: 13px; }
-
-.vc-iu-build {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    padding: 12px 14px;
-    border: 1px solid var(--iu-line);
-    border-radius: 8px;
-    background: var(--iu-surface);
-}
-
-.vc-iu-build-text { flex-grow: 1; min-width: 0; }
-.vc-iu-build-name { color: var(--iu-strong); font-size: 13px; }
-
 .vc-iu-confirm {
     display: flex;
     align-items: center;
@@ -313,13 +433,6 @@
     font-size: 13px;
 }
 
-.vc-iu-checkbar {
-    display: flex;
-    flex-grow: 1;
-    align-items: center;
-    gap: 12px;
-}
-
 .vc-iu-icon-busy { color: var(--brand-360, #a5adff); }
 .vc-iu-icon-pending .vc-iu-icon-dot { fill: var(--status-danger, #f23f43); }
 .vc-iu-icon-alert .vc-iu-icon-dot { fill: var(--status-warning, #f0b232); }
@@ -328,10 +441,14 @@
     .vc-iu-content,
     .vc-iu-enter { animation: none; }
 
+    .vc-iu-status-busy .vc-iu-status-dot { animation: none; opacity: 1; }
+
     .vc-iu-progress > div,
     .vc-iu-tabs button,
-    .vc-iu-card,
+    .vc-iu-cell,
     .vc-iu-arrow,
+    .vc-iu-stage,
     .vc-iu-step,
-    .vc-iu-step-dot { transition: none; }
+    .vc-iu-step-dot,
+    .vc-iu-status { transition: none; }
 }

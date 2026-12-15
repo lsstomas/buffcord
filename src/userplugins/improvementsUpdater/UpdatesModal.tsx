@@ -7,17 +7,17 @@
 import "./updater.css";
 
 import { Button } from "@components/Button";
-import type { ModalAction, RenderModalProps } from "@vencord/discord-types";
+import type { RenderModalProps } from "@vencord/discord-types";
 import { Modal, openModal, useEffect, useState } from "@webpack/common";
 import type { ReactNode } from "react";
 
 import type { BuildEntry } from "./engine/updater";
-import type { Needs, Project, VersionRef } from "./engine/versions";
+import type { Project, VersionRef } from "./engine/versions";
 import { isVpsJobRunning } from "./engine/vps";
-import { check, dismissVpsJob, implement, modalClosed, modalOpened, needsOfState, openLog, pendingRestart, restartInto, switchBuild, update, UpdaterState, useUpdaterState } from "./store";
+import { settings } from "./settings";
+import { check, dismissVpsJob, implement, modalClosed, modalOpened, needsOfState, openLog, pendingRestart, restartInto, switchBuild, toneOf, update, UpdaterState, useUpdaterState } from "./store";
 
-type Tab = "equicord" | "goLiveBypass" | "builds";
-const NAMES = { equicord: "Equicord", goLiveBypass: "GoLiveBypass" };
+type Tab = "updates" | "builds";
 
 const short = (commit?: string | null) => commit ? commit.slice(0, 8) : null;
 const versionOf = (ref: VersionRef | null) => ref?.version ?? short(ref?.commit) ?? "Unknown";
@@ -33,133 +33,229 @@ function ago(iso?: string) {
 
 const when = (iso: string) => new Date(iso).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
-// ── Track: upstream → your main → this PC ───────────────────────────────────
+// ── Updates: upstream → your bundle → this Discord ──────────────────────────
 
-type Tone = "neutral" | "warn" | "good" | "brand";
+type Tone = "plain" | "warn" | "brand" | "good";
 
-function Card({ label, version, sub, badge, tone }: { label: string; version: string; sub: string | null; badge: string; tone: Tone; }) {
+function Version({ value, sub, tone, faded }: { value: string; sub: string | null; tone: Tone; faded?: boolean; }) {
     return (
-        <div className={`vc-iu-card vc-iu-card-${tone}`}>
-            <div className="vc-iu-card-label">{label}</div>
-            <div className="vc-iu-card-version">{version}</div>
-            <div className="vc-iu-card-sub">{sub ?? " "}</div>
-            <span className={`vc-iu-badge vc-iu-badge-${tone}`}>{badge}</span>
+        <div className={`vc-iu-cell vc-iu-cell-${tone}${faded ? " vc-iu-cell-faded" : ""}`}>
+            <span className="vc-iu-cell-version">{value}</span>
+            <span className="vc-iu-cell-sub">{sub ?? " "}</span>
         </div>
     );
 }
 
-const Arrow = ({ active }: { active: boolean; }) => (
-    <div className={`vc-iu-arrow${active ? " vc-iu-arrow-active" : ""}`} aria-hidden="true">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M5 12h14M13 6l6 6-6 6" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" /></svg>
+/** Amber where the left side is newer, green where both sides match, grey where there's nothing to compare. */
+const Arrow = ({ gap, label, none }: { gap: boolean; label: string; none?: boolean; }) => (
+    <div className={`vc-iu-arrow vc-iu-arrow-${none ? "none" : gap ? "gap" : "same"}`} role="img" aria-label={label}>
+        <svg width="34" height="16" viewBox="0 0 36 16" fill="none"><path d="M2 8h30M26 2l6 6-6 6" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>
     </div>
 );
 
-function Track({ which, project, needs, ahead, restart }: { which: "equicord" | "goLiveBypass"; project: Project; needs: Needs; ahead: number | null; restart: boolean; }) {
-    const isEquicord = which === "equicord";
-    const upstreamSub = isEquicord
-        ? [short(project.upstream?.commit), ahead ? `${ahead} commit${ahead === 1 ? "" : "s"} ahead` : null].filter(Boolean).join(" · ")
-        : "stable release";
-    const runningBadge = restart ? "Restart pending" : needs.behind ? "Update ready" : "Current";
+interface Row {
+    name: string;
+    upstream: { value: string; sub: string | null; } | null;
+    bundle: { value: string; sub: string | null; };
+    running: { value: string; sub: string | null; };
+    toBundle: boolean;
+    toRunning: boolean;
+}
+
+function rowsOf(state: UpdaterState): Row[] | null {
+    const { overview, status } = state;
+    const needs = needsOfState(state);
+    if (!overview || !needs) return null;
+    const restart = !!pendingRestart(status);
+    const { equicord, goLiveBypass } = overview;
+    const ahead = equicord.upstreamAhead ? `+${equicord.upstreamAhead} commit${equicord.upstreamAhead === 1 ? "" : "s"}` : null;
+    const ref = (project: Project, at: "upstream" | "main" | "running", sub: string | null) => ({ value: versionOf(project[at]), sub });
+    const runningBundle = status?.running.record?.bundleCommit ?? null;
+    return [
+        {
+            name: "Equicord",
+            upstream: equicord.upstream ? ref(equicord, "upstream", [short(equicord.upstream.commit), needs.equicord.implement ? ahead : null].filter(Boolean).join(" · ")) : { value: "Unreachable", sub: "GitHub didn't answer" },
+            bundle: ref(equicord, "main", short(equicord.main?.commit)),
+            running: ref(equicord, "running", short(equicord.running?.commit)),
+            toBundle: needs.equicord.implement,
+            toRunning: needs.equicord.behind || restart
+        },
+        {
+            name: "GoLiveBypass",
+            upstream: goLiveBypass.upstream ? ref(goLiveBypass, "upstream", "latest stable") : { value: "Unreachable", sub: "GitHub didn't answer" },
+            bundle: ref(goLiveBypass, "main", "pinned"),
+            running: ref(goLiveBypass, "running", "running now"),
+            toBundle: needs.goLiveBypass.implement,
+            toRunning: needs.goLiveBypass.behind || restart
+        },
+        {
+            name: "Equicord Improvements",
+            upstream: null,
+            bundle: { value: "main", sub: short(overview.mainCommit) },
+            running: { value: "build", sub: short(runningBundle) ?? "installed by hand" },
+            toBundle: false,
+            toRunning: needs.update || restart
+        }
+    ];
+}
+
+function Pipeline({ rows }: { rows: Row[]; }) {
     return (
-        <div className="vc-iu-track">
-            <Card label={isEquicord ? "Equicord upstream" : "Latest release"} version={project.upstream ? versionOf(project.upstream) : "Unreachable"} sub={project.upstream ? upstreamSub : "GitHub didn't answer"} badge="Source" tone="neutral" />
-            <Arrow active={needs.implement} />
-            <Card label="Your main" version={versionOf(project.main)} sub={isEquicord ? short(project.main?.commit) : "pinned in upstream.json"} badge={needs.implement ? "Behind upstream" : "Ported"} tone={needs.implement ? "warn" : "good"} />
-            <Arrow active={needs.behind || restart} />
-            <Card label="This PC" version={versionOf(project.running)} sub={isEquicord ? short(project.running?.commit) : "running now"} badge={runningBadge} tone={needs.behind || restart ? "brand" : "good"} />
+        <div className="vc-iu-pipeline">
+            <span />
+            <div className="vc-iu-col"><span>Upstream</span><span className="vc-iu-muted">Newest from the authors</span></div>
+            <span />
+            <div className="vc-iu-col"><span>Your bundle</span><span className="vc-iu-muted">main on GitHub</span></div>
+            <span />
+            <div className="vc-iu-col"><span>This Discord</span><span className="vc-iu-muted">The build it runs</span></div>
+            {rows.map(row => [
+                <div key={`${row.name}-name`} className="vc-iu-row-name">{row.name}</div>,
+                row.upstream
+                    ? <Version key={`${row.name}-up`} {...row.upstream} tone={row.toBundle ? "warn" : "plain"} />
+                    : <Version key={`${row.name}-up`} value="Ours" sub="no upstream" tone="plain" faded />,
+                <Arrow key={`${row.name}-a1`} gap={row.toBundle} none={!row.upstream} label={row.upstream ? row.toBundle ? "Upstream is newer than your bundle" : "Your bundle has the newest upstream" : "Your own project"} />,
+                <Version key={`${row.name}-main`} {...row.bundle} tone={row.toRunning ? "brand" : "plain"} />,
+                <Arrow key={`${row.name}-a2`} gap={row.toRunning} label={row.toRunning ? "Your bundle is newer than this Discord" : "This Discord runs your bundle"} />,
+                <Version key={`${row.name}-run`} {...row.running} tone={row.toBundle || row.toRunning ? "plain" : "good"} />
+            ])}
         </div>
     );
 }
-
-// ── The panel under the track ───────────────────────────────────────────────
 
 type StepState = "waiting" | "running" | "passed" | "failed" | "skipped";
 
-function Steps({ title, where, steps }: { title: string; where: string; steps: Array<{ label: string; state: StepState; }>; }) {
-    const current = steps.findIndex(step => step.state === "running");
-    const done = steps.filter(step => step.state === "passed" || step.state === "skipped").length;
+function Steps({ steps }: { steps: Array<{ label: string; state: StepState; }>; }) {
     return (
-        <div className="vc-iu-box vc-iu-enter" role="status" aria-live="polite">
-            <div className="vc-iu-box-head"><span>{title}</span><span className="vc-iu-muted">{where} · {current >= 0 ? `step ${current + 1} of ${steps.length}` : `${done} of ${steps.length}`}</span></div>
-            <ol className="vc-iu-steps">
-                {steps.map((step, index) => <li key={`${index}-${step.label}`} className={`vc-iu-step vc-iu-step-${step.state}`}><span className="vc-iu-step-dot" />{step.label}</li>)}
-            </ol>
+        <ol className="vc-iu-steps" role="status" aria-live="polite">
+            {steps.map((step, index) => <li key={`${index}-${step.label}`} className={`vc-iu-step vc-iu-step-${step.state}`}><span className="vc-iu-step-dot" />{step.label}</li>)}
+        </ol>
+    );
+}
+
+interface StageProps {
+    title: string;
+    tone: "idle" | "action" | "busy" | "warn" | "good";
+    children?: ReactNode;
+    action?: { text: string; onClick?: () => void; disabled?: boolean; };
+}
+
+function Stage({ title, tone, children, action }: StageProps) {
+    return (
+        <div className={`vc-iu-stage vc-iu-stage-${tone}`}>
+            <div className="vc-iu-stage-title">{title}</div>
+            <div className="vc-iu-stage-body">{children}</div>
+            {action && <Button size="small" variant={tone === "action" ? "primary" : "secondary"} disabled={action.disabled || !action.onClick} onClick={action.onClick}>{action.text}</Button>}
         </div>
     );
 }
 
-function Note({ title, children, tone = "plain" }: { title: string; children?: ReactNode; tone?: "plain" | "warn" | "good"; }) {
-    return (
-        <div className={`vc-iu-box vc-iu-box-${tone} vc-iu-enter`}>
-            <div className="vc-iu-box-title">{title}</div>
-            {children && <div className="vc-iu-box-body">{children}</div>}
-        </div>
-    );
-}
-
-function Panel({ state, which }: { state: UpdaterState; which: "equicord" | "goLiveBypass"; }) {
+/** Upstream → your bundle: the port on the VPS. */
+function PortStage({ state }: { state: UpdaterState; }) {
     const { status, overview } = state;
-    const job = status?.job, vps = status?.vps;
-    const needs = needsOfState(state);
-    const restart = pendingRestart(status);
+    const vps = status?.vps, needs = needsOfState(state);
+    const host = settings.store.vpsHost;
+    const title = "Upstream → your bundle";
+    const port = { text: `Port on ${host}`, onClick: () => void implement() };
 
-    if (job?.state === "running") return <Steps title="Building on this PC" where="Discord keeps running" steps={job.steps} />;
-    if (vps && isVpsJobRunning(vps)) return <Steps title="Implementing on the VPS" where={vps.detail ?? "Neon ports, every check runs"} steps={vps.phases} />;
-    if (job?.state === "failed") {
-        return (
-            <Note title={`The update stopped at ${job.failure?.step ?? "a step"}`} tone="warn">
-                <p>Discord still runs the build it had. Nothing was switched.</p>
-                {job.failure?.output && <pre className="vc-iu-pre">{job.failure.output}</pre>}
-                {job.log && <Button size="small" variant="secondary" onClick={openLog}>Show the log</Button>}
-            </Note>
-        );
-    }
+    if (vps && isVpsJobRunning(vps)) return <Stage title={title} tone="busy" action={{ text: "Porting…", disabled: true }}><p>{vps.detail ?? `Neon ports on ${host}; every check runs before it publishes.`}</p><Steps steps={vps.phases} /></Stage>;
     if (vps && (vps.state === "blocked" || vps.state === "failed" || vps.state === "stopped")) {
         return (
-            <Note title={vps.state === "blocked" ? `Implement was blocked${vps.step ? ` at ${vps.step}` : ""}` : "Implement didn't finish"} tone="warn">
-                <p>Your main stayed as it was.</p>
+            <Stage title={title} tone="warn" action={{ text: "Dismiss", onClick: () => void dismissVpsJob() }}>
+                <p>{vps.state === "blocked" ? `The port was blocked${vps.step ? ` at ${vps.step}` : ""}.` : "The port didn't finish."} Your bundle stayed as it was.</p>
                 {(vps.summary || vps.error) && <pre className="vc-iu-pre">{vps.error ?? vps.summary}</pre>}
-                <Button size="small" variant="secondary" onClick={dismissVpsJob}>Dismiss</Button>
-            </Note>
+            </Stage>
         );
     }
-    if (vps?.state === "published") return <Note title="Published to your main" tone="good">{vps.summary && <p className="vc-iu-summary">{vps.summary}</p>}<p>Update builds it on this PC.</p></Note>;
-    if (vps?.state === "nothing-new") return <Note title="Nothing new upstream">The VPS found nothing to port. <Button size="small" variant="secondary" onClick={dismissVpsJob}>OK</Button></Note>;
-    if (restart) return <Note title="The new build is ready" tone="good">Restart Discord to start using it. The build you run now stays in Builds, so you can go back.</Note>;
-    if (!overview) return <Note title={state.checking ? "Checking GitHub…" : "Not checked yet"}>{state.checkError}</Note>;
+    if (vps?.state === "published") return <Stage title={title} tone="good" action={{ text: "OK", onClick: () => void dismissVpsJob() }}><p>Ported and published to main.</p>{vps.summary && <p className="vc-iu-summary">{vps.summary}</p>}</Stage>;
+    if (vps?.state === "nothing-new") return <Stage title={title} tone="good" action={{ text: "OK", onClick: () => void dismissVpsJob() }}><p>{host} found nothing new to port.</p></Stage>;
+    if (!overview || !needs) return <Stage title={title} tone="idle"><p>{state.checking ? "Checking GitHub…" : state.checkError ?? "Not checked yet."}</p></Stage>;
 
-    const project = overview[which], own = needs![which];
-    if (own.implement) {
-        return (
-            <Note title={`${NAMES[which]} ${versionOf(project.upstream)} isn't on your main yet`}>
-                Implement starts the job on the VPS: Neon ports it, every check runs, and it's published to main. It takes about 5 minutes, and you can close this window meanwhile.
-            </Note>
-        );
-    }
-    if (needs!.update) {
-        const { lastRun, mainCommit, commits } = overview;
-        const fromJob = lastRun?.outcome === "published" && lastRun.commit === mainCommit && lastRun.summary;
-        return (
-            <Note title={`What's new on your main (${commits.length} commit${commits.length === 1 ? "" : "s"})`}>
-                {fromJob
-                    ? <p className="vc-iu-summary">{fromJob}</p>
-                    : <ul className="vc-iu-commits">{commits.slice(0, 6).map(commit => <li key={commit.hash}><code>{commit.hash.slice(0, 7)}</code> {commit.subject}</li>)}</ul>}
-            </Note>
-        );
-    }
+    const pending = [needs.equicord.implement && `Equicord ${versionOf(overview.equicord.upstream)}`, needs.goLiveBypass.implement && `GoLiveBypass ${versionOf(overview.goLiveBypass.upstream)}`].filter(Boolean);
+    if (pending.length) return <Stage title={title} tone="action" action={port}><p>{pending.join(" and ")} {pending.length === 1 ? "isn't" : "aren't"} in your bundle yet. Neon adapts {pending.length === 1 ? "it" : "them"} on {host}, runs every check and publishes to main, in about 10 minutes.</p></Stage>;
     const blocked = overview.lastRun?.outcome === "blocked" ? overview.lastRun : null;
     if (blocked) {
         return (
-            <Note title={`The last port was blocked${blocked.step ? ` at ${blocked.step}` : ""}`} tone="warn">
-                <p>{when(blocked.ranAt)}. Your main stayed as it was.</p>
+            <Stage title={title} tone="warn" action={{ ...port, text: "Try again" }}>
+                <p>The last port was blocked{blocked.step ? ` at ${blocked.step}` : ""}, {when(blocked.ranAt)}.</p>
                 {blocked.summary && <pre className="vc-iu-pre">{blocked.summary}</pre>}
-            </Note>
+            </Stage>
         );
     }
-    return <Note title="Nothing new">{NAMES[which]} {versionOf(project.running)} runs on this PC and matches your main and upstream.</Note>;
+    return <Stage title={title} tone="good" action={{ ...port, text: "Port anyway" }}><p>Your bundle has the newest Equicord and GoLiveBypass.</p></Stage>;
 }
 
-// ── Builds ──────────────────────────────────────────────────────────────────
+/** Your bundle → this Discord: the build on this PC. */
+function InstallStage({ state }: { state: UpdaterState; }) {
+    const { status, overview } = state;
+    const job = status?.job, needs = needsOfState(state), restart = pendingRestart(status);
+    const title = "Your bundle → this Discord";
+
+    if (job?.state === "running") return <Stage title={title} tone="busy" action={{ text: "Building…", disabled: true }}><p>Discord stays usable while it builds.</p><Steps steps={job.steps} /></Stage>;
+    if (job?.state === "failed") {
+        return (
+            <Stage title={title} tone="warn" action={job.log ? { text: "Show the log", onClick: openLog } : undefined}>
+                <p>The build stopped at {job.failure?.step ?? "a step"}. Discord still runs the build it had.</p>
+                {job.failure?.output && <pre className="vc-iu-pre">{job.failure.output}</pre>}
+            </Stage>
+        );
+    }
+    if (restart) return <Stage title={title} tone="action" action={{ text: "Restart Discord", onClick: () => restartInto(restart) }}><p>Built. Restart Discord to load bundle <code>{short(restart.record?.bundleCommit) ?? restart.name}</code>. It warns you first if you're in a call.</p></Stage>;
+    if (!overview || !needs) return <Stage title={title} tone="idle"><p>Waiting for the check.</p></Stage>;
+    if (needs.update) {
+        const { lastRun, mainCommit, commits } = overview;
+        const fromJob = lastRun?.outcome === "published" && lastRun.commit === mainCommit && lastRun.summary;
+        return (
+            <Stage title={title} tone="action" action={{ text: "Build and install", onClick: () => void update(), disabled: !state.supported }}>
+                <p>main has {commits.length} new commit{commits.length === 1 ? "" : "s"}. Build it here; Discord stays usable meanwhile.</p>
+                {fromJob
+                    ? <p className="vc-iu-summary">{fromJob}</p>
+                    : <ul className="vc-iu-commits">{commits.slice(0, 4).map(commit => <li key={commit.hash}><code>{commit.hash.slice(0, 7)}</code> {commit.subject}</li>)}</ul>}
+            </Stage>
+        );
+    }
+    return <Stage title={title} tone="good"><p>Discord runs the newest build of your bundle.</p></Stage>;
+}
+
+function headlineOf(state: UpdaterState) {
+    const { status } = state;
+    const needs = needsOfState(state), tone = toneOf(state);
+    if (status?.job?.state === "running") return { text: "Building on this PC…", tone: "busy" };
+    if (status?.vps && isVpsJobRunning(status.vps)) return { text: `Porting on ${settings.store.vpsHost}…`, tone: "busy" };
+    if (tone === "alert") return { text: "Something stopped. See below.", tone: "warn" };
+    if (pendingRestart(status)) return { text: "Restart Discord to finish.", tone: "action" };
+    if (needs?.equicord.implement || needs?.goLiveBypass.implement) return { text: "Upstream has new versions for your bundle.", tone: "action" };
+    if (needs?.update) return { text: "Your bundle has a new version to install.", tone: "action" };
+    if (!needs) return { text: state.checking ? "Checking…" : "Not checked yet.", tone: "idle" };
+    return { text: "Everything is up to date.", tone: "good" };
+}
+
+function Updates({ state }: { state: UpdaterState; }) {
+    const { overview, status } = state;
+    const rows = rowsOf(state);
+    const headline = headlineOf(state);
+    return (
+        <div className="vc-iu-updates">
+            <div className={`vc-iu-status vc-iu-status-${headline.tone}`} role="status">
+                <span className="vc-iu-status-dot" />
+                <div className="vc-iu-status-text">
+                    <span>{headline.text}</span>
+                    <span className="vc-iu-muted">{state.checking ? "Asking GitHub…" : state.checkError ? `Check failed: ${state.checkError}` : overview ? `Checked ${ago(overview.checkedAt)}` : ""}</span>
+                </div>
+                <Button size="small" variant="secondary" disabled={state.checking || status?.job?.state === "running"} onClick={() => void check()}>{state.checking ? "Checking…" : "Check now"}</Button>
+            </div>
+            {rows && <Pipeline rows={rows} />}
+            <div className="vc-iu-stages">
+                <PortStage state={state} />
+                <InstallStage state={state} />
+            </div>
+        </div>
+    );
+}
+
+// ── Builds: a timeline, newest first ────────────────────────────────────────
+
+type BuildTone = "run" | "next" | "back" | "old" | "bad";
+const BUILD_LABEL: Record<BuildTone, string> = { run: "Running now", next: "After restart", back: "Go-back build", old: "Older", bad: "Unfinished" };
 
 function Builds({ state }: { state: UpdaterState; }) {
     const [confirm, setConfirm] = useState<string | null>(null);
@@ -167,28 +263,43 @@ function Builds({ state }: { state: UpdaterState; }) {
     if (!status) return null;
     const loads = (status.active ?? status.running).name;
     const busy = status.job?.state === "running";
+    const toneOfBuild = (build: BuildEntry): BuildTone =>
+        build.name === status.running.name ? "run"
+            : build.name === loads ? "next"
+                : !build.switchable ? "bad"
+                    : build.name === status.previous?.name ? "back" : "old";
 
     return (
-        <div className="vc-iu-builds vc-iu-enter">
-            <p className="vc-iu-muted">Up to three builds stay on this PC. Switching restarts Discord on the build you pick.</p>
-            {status.builds.map((build: BuildEntry) => {
-                const { record } = build;
-                return (
-                    <div key={build.name} className="vc-iu-build">
-                        <div className="vc-iu-build-text">
-                            <div className="vc-iu-build-name">{build.name}</div>
-                            <div className="vc-iu-muted">
-                                {record ? `Equicord ${record.equicordVersion} · GoLiveBypass ${record.goLiveBypassRelease} · ${when(record.builtAt)}` : `Installed by hand · ${when(build.builtAt)}`}
+        <div className="vc-iu-builds">
+            <p className="vc-iu-muted">Your bundle, built on this PC, newest first. Each build carries its own Equicord and GoLiveBypass; switching between them never changes upstream.</p>
+            <ol className="vc-iu-timeline">
+                {status.builds.map((build, index) => {
+                    const tone = toneOfBuild(build), { record } = build;
+                    const canSwitch = build.switchable && build.name !== loads && !busy;
+                    return (
+                        <li key={build.name} className={`vc-iu-tl vc-iu-tl-${tone}`}>
+                            <div className="vc-iu-tl-rail" aria-hidden="true">
+                                <span className={index ? "" : "vc-iu-tl-none"} />
+                                <i />
+                                <span className={index < status.builds.length - 1 ? "" : "vc-iu-tl-none"} />
                             </div>
-                        </div>
-                        {build.name === status.running.name && <span className="vc-iu-badge vc-iu-badge-good">Running</span>}
-                        {build.name === loads && build.name !== status.running.name && <span className="vc-iu-badge vc-iu-badge-brand">After restart</span>}
-                        {build.name !== loads && build.switchable && !busy && (
-                            <Button size="small" variant="secondary" onClick={() => setConfirm(build.name)}>{build.name === status.running.name ? "Keep this build" : "Switch to this build"}</Button>
-                        )}
-                    </div>
-                );
-            })}
+                            <div className="vc-iu-tl-card">
+                                <div className="vc-iu-tl-head">
+                                    <span className="vc-iu-tl-title">{when(record?.builtAt ?? build.builtAt)}</span>
+                                    <span className={`vc-iu-tag vc-iu-tag-${tone}`}>{BUILD_LABEL[tone]}</span>
+                                    <span className="vc-iu-grow" />
+                                    {canSwitch && <Button size="small" variant="secondary" onClick={() => setConfirm(build.name)}>{build.name === status.running.name ? "Keep this build" : "Switch to this"}</Button>}
+                                </div>
+                                <span className="vc-iu-muted">
+                                    {record
+                                        ? <>Bundle <code>{short(record.bundleCommit)}</code> with Equicord {record.equicordVersion} and GoLiveBypass {record.goLiveBypassRelease}.</>
+                                        : tone === "bad" ? <>An update that didn't finish. The next update removes it.</> : <>Installed by hand: <code>{build.name}</code>.</>}
+                                </span>
+                            </div>
+                        </li>
+                    );
+                })}
+            </ol>
             {confirm && (
                 <div className="vc-iu-confirm vc-iu-enter">
                     <span>{confirm === status.running.name ? <>Discord keeps <code>{confirm}</code> after the next restart.</> : <>Discord restarts on <code>{confirm}</code>. Leave any call first.</>}</span>
@@ -202,77 +313,40 @@ function Builds({ state }: { state: UpdaterState; }) {
 
 // ── The modal ───────────────────────────────────────────────────────────────
 
-function primaryAction(state: UpdaterState, tab: Tab): ModalAction {
-    const { status, overview } = state;
-    const needs = needsOfState(state);
-    const restart = pendingRestart(status);
-    if (status?.job?.state === "running") return { text: "Building…", variant: "primary", loading: true, disabled: true, onClick() { } };
-    if (isVpsJobRunning(status?.vps ?? null)) return { text: "Implementing…", variant: "primary", loading: true, disabled: true, onClick() { } };
-    if (restart) return { text: "Restart Discord", variant: "primary", onClick: () => restartInto(restart) };
-    if (needs && overview && tab !== "builds" && needs[tab].implement) return { text: `Implement ${versionOf(overview[tab].upstream)}`, variant: "primary", onClick: () => void implement() };
-    if (needs?.update) return { text: `Update to ${versionOf(overview!.equicord.main)}`, variant: "primary", onClick: () => void update() };
-    if (needs && (needs.equicord.implement || needs.goLiveBypass.implement)) return { text: "Implement", variant: "primary", onClick: () => void implement() };
-    return { text: "Up to date", variant: "primary", disabled: true, onClick() { } };
-}
-
 function UpdatesModal({ modalProps }: { modalProps: RenderModalProps; }) {
     const state = useUpdaterState();
-    const [tab, setTab] = useState<Tab>("equicord");
+    const [tab, setTab] = useState<Tab>("updates");
     useEffect(() => {
         modalOpened();
         return modalClosed;
     }, []);
 
     const { status, overview } = state;
-    const needs = needsOfState(state);
     const running = status?.running.record;
     const subtitle = running
         ? `Running Equicord ${running.equicordVersion} with GoLiveBypass ${running.goLiveBypassRelease}`
         : overview ? `Running Equicord ${versionOf(overview.equicord.running)}` : "Equicord Improvements";
-    const tabs: Array<{ id: Tab; label: string; dot: boolean; }> = [
-        { id: "equicord", label: "Equicord", dot: !!needs && (needs.equicord.implement || needs.equicord.behind) },
-        { id: "goLiveBypass", label: "GoLiveBypass", dot: !!needs && (needs.goLiveBypass.implement || needs.goLiveBypass.behind) },
-        { id: "builds", label: "Builds", dot: false }
-    ];
+    const attention = toneOf(state);
     const job = status?.job, vps = status?.vps;
     const progress = job?.state === "running"
         ? job.steps.filter(step => step.state === "passed" || step.state === "skipped").length / job.steps.length
         : vps && isVpsJobRunning(vps) ? vps.phases.filter(phase => phase.state === "passed").length / vps.phases.length : 0;
 
     return (
-        <Modal
-            {...modalProps}
-            size="md"
-            title="Updates"
-            subtitle={subtitle}
-            actions={[primaryAction(state, tab)]}
-            actionBarInput={
-                <div className="vc-iu-checkbar">
-                    <Button size="small" variant="secondary" disabled={state.checking || job?.state === "running"} onClick={() => void check()}>{state.checking ? "Checking…" : "Check for updates"}</Button>
-                    <span className="vc-iu-muted">{state.checking ? "Asking GitHub…" : state.checkError ? `Check failed: ${state.checkError}` : overview ? `Checked ${ago(overview.checkedAt)}` : ""}</span>
-                </div>
-            }
-        >
+        <Modal {...modalProps} size="lg" title="Updates" subtitle={subtitle}>
             <div className="vc-iu-panel">
                 <div className="vc-iu-progress" aria-hidden="true"><div style={{ width: `${Math.round(progress * 100)}%` }} /></div>
                 <div className="vc-iu-tabs" role="tablist" aria-label="Updates">
-                    {tabs.map(({ id, label, dot }) => (
+                    {([["updates", "Updates"], ["builds", "Builds"]] as const).map(([id, label]) => (
                         <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)}>
-                            {label}{dot && <span className="vc-iu-tab-dot" aria-label="needs attention" />}
+                            {label}{id === "updates" && (attention === "pending" || attention === "alert") && <span className={`vc-iu-tab-dot vc-iu-tab-dot-${attention}`} aria-label="needs attention" />}
                         </button>
                     ))}
                 </div>
                 {state.actionError && <div className="vc-iu-error" role="alert">{state.actionError}</div>}
-                {!state.supported && <div className="vc-iu-error">Updates run on Windows only. This Discord can still check.</div>}
+                {!state.supported && <div className="vc-iu-error">Builds run on Windows only. This Discord can still check and port.</div>}
                 <div key={tab} className="vc-iu-content">
-                    {tab === "builds"
-                        ? <Builds state={state} />
-                        : (
-                            <>
-                                {overview && needs && <Track which={tab} project={overview[tab]} needs={needs[tab]} ahead={tab === "equicord" ? overview.equicord.upstreamAhead : null} restart={!!pendingRestart(status)} />}
-                                <Panel state={state} which={tab} />
-                            </>
-                        )}
+                    {tab === "builds" ? <Builds state={state} /> : <Updates state={state} />}
                 </div>
             </div>
         </Modal>
