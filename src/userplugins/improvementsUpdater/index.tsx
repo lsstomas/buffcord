@@ -10,7 +10,7 @@ import definePlugin from "@utils/types";
 
 import { iconFor, IconIdle, TONE_LABEL } from "./icons";
 import { settings } from "./settings";
-import { check, init, stopPolling, toneOf, useUpdaterState } from "./store";
+import { check, init, Native, stopPolling, toneOf, useUpdaterState } from "./store";
 import { openUpdates } from "./UpdatesModal";
 
 const CHECK_EVERY_MS = 12 * 60 * 60 * 1000;
@@ -33,6 +33,12 @@ async function checkInBackground() {
     }
 }
 
+/** Builds a closed Discord left half-removed go once it has settled, not only on the next update. */
+async function tidyInBackground() {
+    const result = await Native.tidy().catch(error => ({ ok: false, error: String(error) }));
+    if (!result.ok) logger.warn("Cleanup failed:", result.error);
+}
+
 export default definePlugin({
     name: "ImprovementsUpdater",
     description: "An icon in the top bar for Equicord Improvements updates: see what's new upstream and on your main, port it on your VPS, build it here and switch between your last builds.",
@@ -53,6 +59,7 @@ export default definePlugin({
         void init().catch(error => logger.warn("Status failed:", error));
         timers = [
             setTimeout(checkInBackground, FIRST_CHECK_AFTER_MS),
+            setTimeout(tidyInBackground, FIRST_CHECK_AFTER_MS),
             setInterval(checkInBackground, CHECK_EVERY_MS)
         ];
     },

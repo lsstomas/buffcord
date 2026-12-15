@@ -226,11 +226,18 @@ export function check(_: IpcMainInvokeEvent): Promise<Result<Overview>> {
 // ── Update, switch ──────────────────────────────────────────────────────────
 
 export function startUpdate(_: IpcMainInvokeEvent) {
-    return attempt(() => {
+    return attempt(async () => {
         if (!isSupported()) throw new Error("Updates run on Windows only");
+        // A cleanup of this Discord holds the same lock for a moment: the update waits for it instead of refusing.
+        await getUpdater().idle();
         if (!getUpdater().start()) throw new Error("An update is already running, in this or another Discord window");
         return true;
     });
+}
+
+/** Removes what an interrupted cleanup left, in the background. False when another Discord is updating. */
+export function tidy(_: IpcMainInvokeEvent) {
+    return attempt(async () => isSupported() && getUpdater().tidy());
 }
 
 export function switchTo(_: IpcMainInvokeEvent, name: string) {

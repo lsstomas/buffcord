@@ -363,6 +363,29 @@ if (process.platform !== "win32" && process.getuid?.() !== 0) {
     assert.equal(existsSync(join(layout.builds, "22222222-junk0000")), false);
 }
 
+// Discord tidies up on its own after it opens: what an interrupted cleanup left goes without waiting for an update.
+{
+    const { layout, updater } = fakeMachine();
+    mkdirSync(join(layout.builds, "33333333-leftover", "node_modules"), { recursive: true });
+    assert.equal(await updater.tidy(), true);
+    assert.equal(existsSync(join(layout.builds, "33333333-leftover")), false);
+    assert.ok(existsSync(join(layout.builds, RUNNING)), "The running build stays");
+    assert.equal(existsSync(layout.lock), false, "The lock is released");
+}
+
+// While another Discord updates, its half-made build isn't a leftover: neither tidying nor switching builds touches it.
+{
+    const { layout, updater } = fakeMachine();
+    const building = join(layout.builds, "44444444-building");
+    mkdirSync(join(building, "node_modules"), { recursive: true });
+    writeFileSync(layout.lock, JSON.stringify({ pid: 999, startedAt: new Date().toISOString() }));
+    assert.equal(await updater.tidy(), false, "The other Discord holds the lock");
+    updater.switchTo(RUNNING);
+    await updater.settle();
+    assert.ok(existsSync(building), "The build the other Discord is making stays");
+    assert.ok(existsSync(layout.lock), "The other Discord's lock stays");
+}
+
 // A failing step shows where and why, leaves the loader alone, and the next update removes the unfinished build.
 {
     const { layout, resources, updater } = fakeMachine({ failAt: "tsc" });

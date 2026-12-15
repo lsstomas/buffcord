@@ -127,6 +127,7 @@ export class Updater {
     private job: Job | null = null;
     private abort: AbortController | null = null;
     private cleaning: Promise<void> | null = null;
+    private tidying: Promise<void> | null = null;
     /** Builds being removed in the background: hidden from the list and never switched to. */
     private readonly removing = new Set<string>();
     private tail: string[] = [];
@@ -319,7 +320,7 @@ export class Updater {
     /** Waits for the update in progress and the cleanup after it, for tests. */
     async settle() {
         while (this.job?.state === "running") await new Promise(resolve => setTimeout(resolve, 5));
-        await this.cleaning;
+        await this.idle();
     }
 
     cancel() {
@@ -444,7 +445,7 @@ export class Updater {
         const before = basename(current);
         if (before !== name) writeState(this.layout, { previous: before });
         // In the background: the switch is done, and Discord stays responsive while old builds go.
-        void this.cleanUp();
+        void this.tidy();
     }
 
     goBack() {
@@ -452,6 +453,35 @@ export class Updater {
         const { previous } = readState(this.layout);
         if (!previous) throw new Error("There is no previous build");
         this.switchTo(previous);
+    }
+
+    /**
+     * Cleanup outside this Discord's own update, such as after it opens or after a switch. It runs under the update
+     * lock, so the half-made build of an update in another Discord is never taken for a leftover. False when another
+     * Discord holds the lock: that update cleans up when it ends.
+     */
+    async tidy(): Promise<boolean> {
+        if (this.job?.state === "running") {
+            await this.cleanUp();
+            return true;
+        }
+        if (this.tidying) {
+            await this.tidying;
+            return true;
+        }
+        if (!acquireLock(this.layout, this.options.pid ?? process.pid, this.now(), this.options.isAlive ?? isProcessAlive)) return false;
+        this.tidying = this.cleanUp().finally(() => {
+            releaseLock(this.layout);
+            this.tidying = null;
+        });
+        await this.tidying;
+        return true;
+    }
+
+    /** Resolves once no cleanup runs, so an update started meanwhile finds the lock free. */
+    async idle() {
+        await this.tidying;
+        await this.cleaning;
     }
 
     /** Cleanups run one after another, so a second request never races the first over the same folders. */
