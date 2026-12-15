@@ -1186,65 +1186,39 @@ export class PluginVpnController {
                 if (isLinux() && status.requiresRelaunch)
                     return { success: false, error: "Restart Discord to enter the Linux namespace before optimizing the route." };
 
-                const restorePreviousRoute = async (): Promise<string | null> => {
-                    if (!wasActive) return null;
-                    const restored = await this.startInternal(false);
-                    return restored.success ? null : restored.error || "Couldn't turn the previous WireGuard route back on.";
-                };
-
                 if (operationController.signal.aborted) return { success: false, cancelled: true, error: "Proton optimization cancelled." };
-                // Linux cannot return this process to the host namespace after
-                // removing its tunnel. Keep the current route while measuring;
-                // the successful path below performs a single stop + external
-                // relaunch so the next process can activate the new profile.
-                if (wasActive && !isLinux()) {
-                    const stopped = await this.stopInternal(false);
-                    if (!stopped.success) return { success: false, error: stopped.error || "Couldn't pause the VPN to optimize the route." };
-                    if (operationController.signal.aborted) {
-                        const restoreError = await restorePreviousRoute();
-                        return { success: false, cancelled: true, error: restoreError || "Proton optimization cancelled." };
-                    }
-                }
+                // The current route stays up while the helper measures, on both systems: Discord keeps its calls
+                // and streams for the two minutes the test takes. On Windows WireSock only captures Discord.exe,
+                // so the helper's test tunnels don't go through it. Linux can't return this process to the host
+                // namespace, so it applies the new profile with one stop and an external relaunch; Windows
+                // restarts WireSock on it. A failed or cancelled test never touches the current route.
 
-                let result: proton.ProtonOptimizationResult;
-                try {
-                    result = await proton.generateOptimalProtonConfig(this.dataDir, {
-                        username,
-                        country: selection.country,
-                        freeOnly: selection.freeOnly,
-                        autoPing: selection.autoPing,
-                        avoidFreeMexico: selection.avoidFreeMexico,
-                        speedTest: options.speedTest === true,
-                        signal: operationController.signal,
-                        onProgress: progress => options.onProgress?.({ ...progress, requestId: id }),
-                        log: this.options.log,
-                    });
-                    if (result.success) {
-                        this.writeProtonProfileAccount(username, selection);
-                        this.writeActiveRoute({ mode: "proton", server: typeof result.server === "string" ? result.server : null, source: "auto" });
-                    }
-                } catch (error) {
-                    if (wasActive && !isLinux()) {
-                        const restoreError = await restorePreviousRoute();
-                        if (restoreError) this.options.log("error", "otimização falhou e a rota anterior não voltou", { erro: restoreError });
-                    }
-                    throw error;
+                const result = await proton.generateOptimalProtonConfig(this.dataDir, {
+                    username,
+                    country: selection.country,
+                    freeOnly: selection.freeOnly,
+                    autoPing: selection.autoPing,
+                    avoidFreeMexico: selection.avoidFreeMexico,
+                    speedTest: options.speedTest === true,
+                    signal: operationController.signal,
+                    onProgress: progress => options.onProgress?.({ ...progress, requestId: id }),
+                    log: this.options.log,
+                });
+                if (result.success) {
+                    this.writeProtonProfileAccount(username, selection);
+                    this.writeActiveRoute({ mode: "proton", server: typeof result.server === "string" ? result.server : null, source: "auto" });
                 }
-                if (operationController.signal.aborted) {
-                    const restoreError = wasActive && !isLinux() ? await restorePreviousRoute() : null;
-                    return { success: false, cancelled: true, error: restoreError || "Proton optimization cancelled." };
-                }
+                if (operationController.signal.aborted) return { success: false, cancelled: true, error: "Proton optimization cancelled." };
                 if (result.success && wasActive) {
                     if (isLinux()) {
                         const stopped = await this.stopInternal(true);
                         if (!stopped.success) return { ...result, success: false, error: stopped.error || "The route was optimized, but Discord couldn't be relaunched outside the Linux namespace." };
                         return { ...result, deferred: true, message: "Proton route optimized. Discord will relaunch to apply the new config." };
                     }
-                    const restartError = await restorePreviousRoute();
-                    if (restartError) return { ...result, success: false, error: restartError };
-                } else if (!result.success && wasActive && !isLinux()) {
-                    const restoreError = await restorePreviousRoute();
-                    if (restoreError) return { ...result, error: `${result.error || "The optimization failed."} ${restoreError}` };
+                    const stopped = await this.stopInternal(false);
+                    if (!stopped.success) return { ...result, success: false, error: stopped.error || "The route was optimized, but the old one couldn't be turned off to apply it." };
+                    const started = await this.startInternal(false);
+                    if (!started.success) return { ...result, success: false, error: started.error || "The route was optimized, but the tunnel didn't come back on it." };
                 }
                 return result;
             } finally {

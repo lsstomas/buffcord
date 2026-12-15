@@ -93,6 +93,8 @@ Local revision `2.0.13-improvements.3` merges all upstream GoLiveBypass files to
 
 Local revision `2.0.13-improvements.4` removes the plugin's own updater from the panel's **Advanced** tab and keeps it off: ImprovementsUpdater brings new GoLiveBypass releases through the daily port, which keeps these changes, while the plugin's updater would download upstream's files over them.
 
+Local revision `2.0.13-improvements.5` keeps the current route while **Optimize** tests routes on Windows, as Linux already did: Discord keeps its calls and streams during the two minutes, and switches to the new route only at the end. A test that fails or is cancelled leaves the route as it was.
+
 To reopen setup after **Set up later**, use **Run setup** in the plugin settings, the toolbox or the panel's **Advanced** tab.
 
 ## Recent compatibility fixes

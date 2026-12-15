@@ -48,6 +48,7 @@ These local changes hold through every merge. When upstream changes the same cod
 - **WireSock service permissions:** the user's account starts and stops the service after the first activation, so Go Live asks for elevation once.
 - **`Update.exe` stays outside the tunnel.**
 - **Startup probing:** up to eight probes per new route, a grace period before stopping the service, and the probe diagnostics in the local log.
+- **Optimize keeps the current route.** On Windows `optimizeProton` doesn't stop the tunnel before the helper measures; it stops and restarts WireSock only after a successful test, and a failed or cancelled test leaves the route alone. `testGoLive.mjs` checks the order.
 - **The plugin's own updater stays off and out of the panel.** `start` configures it with `enabled: false` whatever `autoUpdate` says, and `PluginUpdateSettings` and the Advanced tab's **Updates** group don't come back: an update from upstream would replace this copy, and the port brings new releases.
 - **Equicord's current APIs**, such as `Button` and `showToast`, in place of the ones upstream uses.
 

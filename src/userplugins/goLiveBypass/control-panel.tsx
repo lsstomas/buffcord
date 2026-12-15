@@ -367,7 +367,7 @@ function RouteTab({ controller, openTab }: { controller: ControlPanelController;
             <div className="vc-glb-auto">
                 <div>
                     <strong>Automatic route</strong>
-                    <p>{controller.status?.active ? "Tests routes and keeps the best one. The tunnel goes off during the test, about 2 minutes." : "Tests routes and keeps the best one."}</p>
+                    <p>{controller.status?.active ? "Tests routes and keeps the best one, in about 2 minutes. Discord stays on the current route until the end." : "Tests routes and keeps the best one, in about 2 minutes."}</p>
                 </div>
                 <Button onClick={controller.optimize} disabled={exclusive}>{optimizing ? "Testing…" : "Optimize"}</Button>
             </div>

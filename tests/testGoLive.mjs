@@ -533,4 +533,72 @@ function harness({ hellos = [true], probes = ["MX"], hasRoute = true, startFails
     cleanup();
 }
 
+// Otimizar no Windows mantém a rota atual enquanto o helper mede; o WireSock só religa no fim, com o perfil novo.
+{
+    const result = await build({
+        entryPoints: [fileURLToPath(new URL("../src/userplugins/goLiveBypass/vpn-controller.ts", import.meta.url))],
+        bundle: true, write: false, format: "cjs", platform: "node",
+        plugins: [{
+            name: "fakes",
+            setup(b) {
+                b.onResolve({ filter: /^electron$/ }, () => ({ path: "electron", namespace: "fake" }));
+                b.onResolve({ filter: /\/vpn-proton$/ }, () => ({ path: "proton", namespace: "fake" }));
+                b.onLoad({ filter: /^electron$/, namespace: "fake" }, () => ({ contents: "export const app = {};" }));
+                b.onLoad({ filter: /^proton$/, namespace: "fake" }, () => ({
+                    contents: ["automaticExcludedCountries", "cancelProtonLogin", "checkProtonSession", "findProtonConfgenExe", "generateManualProtonConfig",
+                        "generateOptimalProtonConfig", "generateProtonRouteCatalog", "getProtonPlan", "loginProton", "removeProtonSession", "savedSessionUsername"]
+                        .map(name => `export const ${name} = (...args) => globalThis.__fakeProton.${name}(...args);`).join("\n")
+                }));
+            }
+        }]
+    });
+    const module = { exports: {} };
+    new Function("module", "exports", "require", result.outputFiles[0].text)(module, module.exports, createRequire(import.meta.url));
+    const { PluginVpnController } = module.exports;
+    const platform = Object.getOwnPropertyDescriptor(process, "platform");
+    Object.defineProperty(process, "platform", { value: "win32" });
+
+    const optimize = async ({ active = true, outcome = "found" } = {}) => {
+        const calls = [];
+        const controller = new PluginVpnController({ dataDir: "/tmp/glb-optimize", guiDataDir: "/tmp/glb-optimize-gui", readSettings: () => ({}), isEnabled: () => true, log() { } });
+        Object.assign(controller, {
+            settings: () => ({ protonUsername: "someone", protonCountry: "", protonFreeOnly: true, protonAutoPing: false, protonAvoidFreeMexico: true }),
+            getStatus: () => ({ active, state: active ? "active" : "inactive", requiresRelaunch: false }),
+            stopInternal: async () => { calls.push("stop"); return { success: true }; },
+            startInternal: async () => { calls.push("start"); return { success: true }; },
+            writeProtonProfileAccount() { },
+            writeActiveRoute() { }
+        });
+        globalThis.__fakeProton = {
+            generateOptimalProtonConfig: async (_dataDir, { signal }) => {
+                calls.push("measure");
+                if (outcome === "throws") throw new Error("helper crashed");
+                if (outcome === "cancel") controller.cancelOptimization("req");
+                if (signal.aborted) return { success: false, error: "cancelled" };
+                return outcome === "found" ? { success: true, server: "MX-FREE#9" } : { success: false, error: "No route answered" };
+            }
+        };
+        const result = await controller.optimizeProton({ speedTest: true, requestId: "req" }).catch(error => ({ thrown: error.message }));
+        return { calls, result };
+    };
+
+    try {
+        const found = await optimize();
+        assert.deepEqual(found.calls, ["measure", "stop", "start"], "The tunnel stays up while measuring and restarts on the new profile at the end");
+        assert.equal(found.result.success, true);
+
+        assert.deepEqual((await optimize({ outcome: "none" })).calls, ["measure"], "No route found: the current one is never touched");
+        const crashed = await optimize({ outcome: "throws" });
+        assert.deepEqual(crashed.calls, ["measure"]);
+        assert.equal(crashed.result.thrown, "helper crashed");
+        const cancelled = await optimize({ outcome: "cancel" });
+        assert.deepEqual(cancelled.calls, ["measure"], "Cancelling keeps the current route");
+        assert.equal(cancelled.result.cancelled, true);
+        assert.deepEqual((await optimize({ active: false })).calls, ["measure"], "With the bypass off nothing starts");
+    } finally {
+        Object.defineProperty(process, "platform", platform);
+        delete globalThis.__fakeProton;
+    }
+}
+
 console.log("go-live: all tests passed");

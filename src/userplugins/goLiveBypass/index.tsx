@@ -124,7 +124,7 @@ const GatewayConnectionStore: { isConnected(): boolean; } = findStoreLazy("Gatew
 
 const VIDEO_GUARD = "2026-08-video-guard";
 
-const PLUGIN_VERSION = "2.0.13-improvements.4";
+const PLUGIN_VERSION = "2.0.13-improvements.5";
 const PLUGIN_UPDATE_STATUS_POLL_INTERVAL_MS = 15_000;
 const PLUGIN_UPDATE_STATUS_TIMEOUT_MS = 10_000;
 const CUSTOM_WIREGUARD_VALIDATION_TIMEOUT_MS = 30_000;
