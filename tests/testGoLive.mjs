@@ -556,7 +556,9 @@ function harness({ hellos = [true], probes = ["MX"], hasRoute = true, startFails
     new Function("module", "exports", "require", result.outputFiles[0].text)(module, module.exports, createRequire(import.meta.url));
     const { PluginVpnController } = module.exports;
     const platform = Object.getOwnPropertyDescriptor(process, "platform");
+    const arch = Object.getOwnPropertyDescriptor(process, "arch");
     Object.defineProperty(process, "platform", { value: "win32" });
+    Object.defineProperty(process, "arch", { value: "x64" });
 
     const optimize = async ({ active = true, outcome = "found" } = {}) => {
         const calls = [];
@@ -597,6 +599,7 @@ function harness({ hellos = [true], probes = ["MX"], hasRoute = true, startFails
         assert.deepEqual((await optimize({ active: false })).calls, ["measure"], "With the bypass off nothing starts");
     } finally {
         Object.defineProperty(process, "platform", platform);
+        Object.defineProperty(process, "arch", arch);
         delete globalThis.__fakeProton;
     }
 }
