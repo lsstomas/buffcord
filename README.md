@@ -1,3 +1,5 @@
+<img src="docs/icon.svg" width="96" alt="">
+
 # equicord-improvements
 
 My custom plugins and settings for [Equicord](https://github.com/Equicord/Equicord), ready to drop into any Equicord source.
