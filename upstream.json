@@ -1,7 +1,7 @@
 {
     "equicord": {
         "repository": "https://github.com/Equicord/Equicord.git",
-        "commit": "4e5130f1115b5b33e135661d0795100fb3fe3418",
+        "commit": "6a38b133335aba16035b20e24d66469a5f7c9699",
         "version": "1.15.22.5"
     },
     "goLiveBypass": {
