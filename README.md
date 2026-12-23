@@ -1,28 +1,60 @@
-<img src="docs/icon.svg" width="96" alt="">
+<div align="center">
 
-# equicord-improvements
+<img src="docs/icon.svg" width="112" alt="">
 
-My custom plugins and settings for [Equicord](https://github.com/Equicord/Equicord), ready to drop into any Equicord source.
+# buffcord
 
-[`upstream.json`](upstream.json) pins the Equicord commit and the GoLiveBypass release this bundle was validated on, and the install guide builds that commit. [docs/porting.md](docs/porting.md) is how the bundle moves to newer ones.
+**Equicord, buffed.** Plugins for calls, activity and Go Live on Discord, with updates in one click.
+
+[![CI](https://github.com/lsstomas/buffcord/actions/workflows/ci.yml/badge.svg)](https://github.com/lsstomas/buffcord/actions/workflows/ci.yml)
+[![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-4659E4)](LICENSE)
+[![Equicord](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Flsstomas%2Fbuffcord%2Fmain%2Fupstream.json&query=%24.equicord.version&label=Equicord&color=4659E4)](upstream.json)
+
+[Plugins](#plugins) · [Install](#install) · [Updating](#updating) · [Go Live](#go-live) · [Privacy](#privacy) · [Contributing](CONTRIBUTING.md)
+
+</div>
+
+buffcord is a bundle of 13 plugins for [Equicord](https://github.com/Equicord/Equicord), a Discord client mod: some original, some improved versions of other people's work. It drops into any Equicord source, and every version is checked against one pinned Equicord commit before it is published.
+
+> [!WARNING]
+> Client mods break Discord's Terms of Service and can get your account punished. Use these at your own risk, and respect the people you share Discord with.
 
 ## Plugins
 
-| Plugin | Origin | What it does |
+### Calls and voice
+
+| Plugin | What it does | Origin |
 |---|---|---|
-| **ActivityTracker** | Rewritten from [Discord-Activity-Tracker](https://github.com/elioflex/Discord-Activity-Tracker) | Dashboard with voice, messages, reactions, status, profile history and closest contacts for the people you choose |
-| **VoiceChannelLog** | [Equicord](https://github.com/Equicord/Equicord), modified | Saved history of the calls you were in, with filters, search and export |
-| **VoiceChannelFinder** | Original | Filters the server's voice channel list by person, occupancy and join access, with highlighting and an option to hide other voice channels |
-| **ToastNotifications** | [Equicord](https://github.com/Equicord/Equicord), modified | Adds a toast when someone on your list joins a call |
-| **FakeDeafen** | [fakedeafen](https://github.com/itskonv1/fakedeafen), modified | Shows you as muted and deafened while you keep hearing |
-| **GoLiveBypass** | [GoLiveBypass](https://github.com/bezumiya/GoLiveBypass), modified | Brings back Go Live and camera in Brazil through a WireGuard tunnel for Discord's gateway and media only, with a control panel in the top bar |
-| **FakeMedia** | Original | Shows a camera or screen share without sending anything |
-| **FakeControls** | Original | One button next to the camera inside a call for Fake Mute, Fake Deafen, Fake Camera and Fake Screen Share, using Discord's own button, menu and icons |
-| **VoiceFakeDetector** | [Endcord](https://github.com/Endcord/Endcord), adapted | Marks people shown as muted who are still sending audio |
-| **ClientModDetector** | Original | Marks people who left visible traces of a modified client |
-| **LastMessageDate** | Original | Finds someone's last message in a server, only when you click |
-| **ImprovementsUpdater** | Original | An icon in the top bar opens a window that compares Equicord and GoLiveBypass upstream, this repository's `main` and your PC. **Implement** ports upstream on your server, **Update** builds `main` on your PC, and **Builds** switches between the last three builds. Windows only |
-| **LastOnlineTracker** | [LastOnlineTracker](https://github.com/k1ng0p/LastOnlineTracker), modified | Shows when someone went offline, including on their profile |
+| **GoLiveBypass** | Brings back Go Live and camera in Brazil through a WireGuard tunnel for Discord's gateway and media only, with a control panel in the top bar | [GoLiveBypass](https://github.com/bezumiya/GoLiveBypass), modified |
+| **VoiceChannelFinder** | Filters the server's voice channel list by person, occupancy and join access, with highlighting and an option to hide other voice channels | Original |
+| **VoiceChannelLog** | Saved history of the calls you were in, with filters, search and export | [Equicord](https://github.com/Equicord/Equicord), modified |
+| **ToastNotifications** | Adds a toast when someone on your list joins a call | [Equicord](https://github.com/Equicord/Equicord), modified |
+| **VoiceFakeDetector** | Marks people shown as muted who are still sending audio | [Endcord](https://github.com/Endcord/Endcord), adapted |
+
+### Fake controls
+
+| Plugin | What it does | Origin |
+|---|---|---|
+| **FakeControls** | One button next to the camera inside a call for Fake Mute, Fake Deafen, Fake Camera and Fake Screen Share, using Discord's own button, menu and icons | Original |
+| **FakeDeafen** | Shows you as muted and deafened while you keep hearing | [fakedeafen](https://github.com/itskonv1/fakedeafen), modified |
+| **FakeMedia** | Shows a camera or screen share without sending anything | Original |
+
+### Activity
+
+| Plugin | What it does | Origin |
+|---|---|---|
+| **ActivityTracker** | Dashboard with voice, messages, reactions, status, profile history and closest contacts for the people you choose | Rewritten from [Discord-Activity-Tracker](https://github.com/elioflex/Discord-Activity-Tracker) |
+| **LastOnlineTracker** | Shows when someone went offline, including on their profile | [LastOnlineTracker](https://github.com/k1ng0p/LastOnlineTracker), modified |
+| **LastMessageDate** | Finds someone's last message in a server, only when you click | Original |
+| **ClientModDetector** | Marks people who left visible traces of a modified client | Original |
+
+### Updates
+
+| Plugin | What it does | Origin |
+|---|---|---|
+| **ImprovementsUpdater** | An icon in the top bar opens a window that compares Equicord and GoLiveBypass upstream, this repository's `main` and your PC. **Implement** ports upstream on your server, **Update** builds `main` on your PC, and **Builds** switches between the last three builds. Windows only | Original |
+
+Fake modes are controlled from the eye button next to the camera inside a call. It opens a Discord menu with a checkbox and an icon for each mode, and the button stays highlighted while any mode is on. Errors show under the mode in the menu. Screen share shows "Waiting for Discord" until Discord confirms it, and can be cancelled while waiting. Fake Deafen first mutes the real microphone; you can then control it normally. The old microphone, deafen and camera menu entries have been removed.
 
 ## Install
 
@@ -30,30 +62,19 @@ My custom plugins and settings for [Equicord](https://github.com/Equicord/Equico
 
 Give your agent this:
 
-> Follow AGENTS.md in https://github.com/lsstomas/equicord-improvements to install these plugins.
+> Follow AGENTS.md in https://github.com/lsstomas/buffcord to install these plugins.
 
-[AGENTS.md](AGENTS.md) is the full guide, for installing and for repairing an install. The agent builds the Equicord commit pinned in `upstream.json` with this bundle, runs the type check and every regression suite, and changes Discord only if everything passes. Before injecting, it backs up Discord's loader and your Equicord settings, and it restores them if the injection doesn't confirm. Closing Discord ends any call, so the agent asks first. Your existing themes, plugin data and options are kept.
+It builds the pinned Equicord with this bundle, runs the type check and every test, and changes Discord only if everything passes. It backs up Discord's loader and your Equicord settings first, and asks before closing Discord. Your themes, plugin data and options are kept. [AGENTS.md](AGENTS.md) is the full guide, for installing and for repairing an install.
 
-On Windows, builds and backups live in `%LOCALAPPDATA%\EquicordImprovements`. Discord loads the active build from there, so keep that folder.
+On Windows, builds and backups live in `%LOCALAPPDATA%\EquicordImprovements`, the project's former name. Discord loads the active build from there, so keep that folder.
 
-### Updating
-
-On Windows, **ImprovementsUpdater** adds an icon to Discord's top bar, beside GoLiveBypass's shield. A dot means there's something to do. Its window has a tab for Equicord and one for GoLiveBypass, each with three versions: upstream, this repository's `main` and the build you run.
-
-- **Check for updates** asks GitHub directly, in a second or two.
-- **Implement** appears when upstream has something `main` doesn't. It starts the port job on your server over SSH ([server/](server/README.md)): an AI agent adapts the bundle, every check runs, and the result is published to `main`. The window follows each phase.
-- **Update** appears when `main` has something your build doesn't. It builds the new version in the background, and **Restart Discord** switches to it.
-- **Builds** keeps your last three builds, so you can switch back to any of them.
-
-Equicord's own updater is built out, because it would replace these builds.
-
-### Manual installation
+### By hand
 
 You need an [Equicord source install](https://github.com/Equicord/Equicord) at the commit in `upstream.json`, Node.js 22.12 or newer, pnpm and Git. `install.mjs` warns when the source is at another commit.
 
 ```sh
-git clone https://github.com/lsstomas/equicord-improvements
-node equicord-improvements/install.mjs path/to/Equicord
+git clone https://github.com/lsstomas/buffcord
+node buffcord/install.mjs path/to/Equicord
 ```
 
 Then, inside the Equicord folder:
@@ -66,12 +87,23 @@ pnpm inject
 Quit Discord completely from the system tray, then turn the bundle on:
 
 ```sh
-node equicord-improvements/install.mjs --enable
+node buffcord/install.mjs --enable
 ```
 
 `--enable` turns this bundle's plugins on and keeps every option you already set. `--settings` instead copies all my plugin options, for a fresh install that should match mine. Both write `settings.json`, which Discord overwrites when it exits, so run them with Discord closed. Open Discord again afterwards.
 
-## GoLiveBypass
+## Updating
+
+On Windows, **ImprovementsUpdater** adds an icon to Discord's top bar, beside GoLiveBypass's shield. A dot means there's something to do. Its window has a tab for Equicord and one for GoLiveBypass, each with three versions: upstream, this repository's `main` and the build you run.
+
+- **Check for updates** asks GitHub directly, in a second or two.
+- **Implement** appears when upstream has something `main` doesn't. It starts the port job on your server over SSH ([server/](server/README.md)): an AI agent adapts the bundle, every check runs, and the result is published to `main`. The window follows each phase.
+- **Update** appears when `main` has something your build doesn't. It builds the new version in the background, and **Restart Discord** switches to it.
+- **Builds** keeps your last three builds, so you can switch back to any of them.
+
+Equicord's own updater is built out, because it would replace these builds.
+
+## Go Live
 
 GoLiveBypass runs on Windows x64 and Linux x64, and needs a ProtonVPN account or your own WireGuard `.conf` file. Open it from the shield icon in Discord's top bar.
 
@@ -87,69 +119,18 @@ GoLiveBypass runs on Windows x64 and Linux x64, and needs a ProtonVPN account or
 
 Auto-update stays off, because an update would replace the control panel.
 
-Local revision `2.0.13-improvements.1` reads Windows service state without relying on English field labels and uses CIM for the service configuration. It waits for a graceful service stop before trying to terminate remaining owned processes. New routes get up to eight startup probes, and probe failures include HTTP status, country or a network error in the local log. The dedicated probe session closes old connections after a tunnel starts.
-
-Local revision `2.0.13-improvements.2` brings the VPN layer up to upstream 2.0.21: the Proton helper that Proton still accepts, WireSock 3.8.2.1 (attachments no longer vanish on routes that fragment packets) and retries on a failed WireSock download. The first Go Live after updating replaces WireSock, so Windows asks for permission once.
-
-Local revision `2.0.13-improvements.3` merges all upstream GoLiveBypass files to 2.0.22 while keeping the Go Live switch and top-bar panel. On Windows, the WireSock service now reads a protected profile copy in `%ProgramData%\GoLiveBypass` (cleaned up on Proton sign-out), rejects user-writable SDK installs and WireGuard hook directives, handles UAC cancellations and typographic apostrophes in paths cleanly, and runs WireSock checks off Discord's main thread. It also warns if Discord was reloaded without a full restart, adds the option to avoid free Mexico routes, and brings in upstream's Linux and Flatpak fixes. The first Go Live after updating migrates the service profile to ProgramData, so Windows asks for permission once.
-
-Local revision `2.0.13-improvements.4` removes the plugin's own updater from the panel's **Advanced** tab and keeps it off: ImprovementsUpdater brings new GoLiveBypass releases through the daily port, which keeps these changes, while the plugin's updater would download upstream's files over them.
-
-Local revision `2.0.13-improvements.5` keeps the current route while **Optimize** tests routes on Windows, as Linux already did: Discord keeps its calls and streams during the two minutes, and switches to the new route only at the end. A test that fails or is cancelled leaves the route as it was.
-
 To reopen setup after **Set up later**, use **Run setup** in the plugin settings, the toolbox or the panel's **Advanced** tab.
 
-## Recent compatibility fixes
-
-- VoiceChannelFinder works alongside Dragify. Participant searches highlight the exact channel, and **Empty** with **Hide non-matching voice channels** hides occupied voice channels.
-- AudioPlayerAPI preserves Discord's native sound arguments. This fixes mute, deafen and call join/leave sounds failing with a non-finite volume error.
-
-## Layout
-
-```
-src/        Mirrors Equicord's src folder, so it can be copied straight over
-patches/    The change to LastOnlineTracker
-settings/   My plugin options, without personal data
-tests/      Tests, which run from Equicord's scripts folder
-tools/      Maintainer tools for syncing, privacy checks, pins and build records
-server/     The job that ports upstream updates, started by Implement
-docs/       Porting procedure and the spec for automatic updates
-upstream.json  The Equicord commit and GoLiveBypass release this bundle was validated on
-install.mjs Installs everything into an Equicord source, and turns the bundle on
-AGENTS.md   Install and update guide for AI agents
-```
-
-`ActivityTracker` depends on files in `voiceChannelLog`. `FakeControls` depends on `FakeMedia` and `FakeDeafen`, so install them together. `install.mjs` does this for you.
-
-Fake modes are controlled from the eye button next to the camera inside a call. It opens a Discord menu with a checkbox and an icon for each mode, and the button stays highlighted while any mode is on. Errors show under the mode in the menu. Screen share shows "Waiting for Discord" until Discord confirms it, and can be cancelled while waiting. Fake Deafen first mutes the real microphone; you can then control it normally. The old microphone, deafen and camera menu entries have been removed.
-
-`src/equicordplugins` replaces ToastNotifications, VoiceChannelLog and AudioPlayerAPI. A port to a newer Equicord brings upstream's fixes to these files into the copies here, following [docs/porting.md](docs/porting.md).
-
-`LastOnlineTracker` has no license file, so only my change is stored here. The installer downloads the author's original and applies the patch.
-
-GoLiveBypass's Proton helper is a 14 MB prebuilt file, so it isn't stored here either. On Windows, the installer downloads it from the author's release and checks its SHA-256.
+What each local revision changed is in [docs/golivebypass.md](docs/golivebypass.md).
 
 ## Privacy
 
 Everything these plugins record stays on your device. `settings/settings.public.json` goes through an allowlist that only keeps on and off values and small numbers, so IDs, names and links stay out. Logs, saved images and full backups are never committed.
 
-## Updating this repository
+## Contributing
 
-Edit the plugins here, in `src/`. `install.mjs` copies them into a build.
+Bug reports and ideas are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) has the layout, the checks and how to edit a plugin; [docs/porting.md](docs/porting.md) is how the bundle moves to a newer Equicord.
 
-If you edited a plugin inside a build instead, bring it back with `sync.mjs`, which also regenerates the filtered settings and stops if it finds anything personal:
+## License and credits
 
-```sh
-EQUICORD_SOURCE=path/to/build node tools/sync.mjs
-git config core.hooksPath .githooks
-```
-
-The hook repeats the privacy check before every push and checks `upstream.json`. `node tools/settings.test.mjs`, `node tools/privacy.test.mjs` and `node tools/upstream.test.mjs` cover the settings merges, the privacy filter and the pins.
-
-## Disclaimer
-
-Client mods break Discord's Terms of Service and can get your account punished. Use these at your own risk, and respect the people you share Discord with.
-
-## License
-
-[GPL-3.0](LICENSE), the same as Equicord and Vencord. Credits are in the table above and in each plugin's `UPSTREAM.md`.
+[GPL-3.0](LICENSE), the same as Equicord and Vencord. The authors of the original plugins are credited in the tables above and in each plugin's `UPSTREAM.md`.

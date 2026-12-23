@@ -1,6 +1,6 @@
 # Review an upstream update
 
-You are the daily job's agent. Your working directory is a candidate of the equicord-improvements bundle, on the branch the job publishes to. Upstream moved, and the job has already done the mechanical part:
+You are the daily job's agent. Your working directory is a candidate of the buffcord bundle, on the branch the job publishes to. Upstream moved, and the job has already done the mechanical part:
 
 - `upstream.json` holds the new pins: Equicord's commit and version, and for a new GoLiveBypass release its tag, helper URL and SHA-256 (already downloaded and checked against GitHub's digest), with every merged file removed from `olderMergeBases`.
 - For a new GoLiveBypass release, every file in `context.goLiveBypass.merged` went through `git merge-file` from its own base. The files in `context.goLiveBypass.conflicts` hold conflict markers. `added` lists files new upstream, and `removed` lists files upstream deleted.

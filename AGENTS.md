@@ -1,4 +1,4 @@
-# Installing equicord-improvements
+# Installing buffcord
 
 How an AI agent installs these plugins for a user, or repairs an install. The run builds the Equicord commit pinned in `upstream.json` with this bundle, checks it, then swaps Discord's loader to it with a backup to fall back on.
 
@@ -15,8 +15,8 @@ How an AI agent installs these plugins for a user, or repairs an install. The ru
 
 Windows paths; elsewhere, keep the same layout in a folder of the user's choice. ImprovementsUpdater uses the same layout, so a build from this guide is one it can update.
 
-- **Managed folder**, `%LOCALAPPDATA%\EquicordImprovements`:
-  - `bundle\` is a clone of `https://github.com/lsstomas/equicord-improvements.git`. The commands below run this repository from there.
+- **Managed folder**, `%LOCALAPPDATA%\EquicordImprovements` (buffcord's former name, kept so existing installs go on working):
+  - `bundle\` is a clone of `https://github.com/lsstomas/buffcord.git`. The commands below run this repository from there.
   - `upstream\` is a shallow clone of `https://github.com/Equicord/Equicord.git`.
   - `builds\<Equicord 8>-<bundle 8>\` is a `git worktree` of `upstream` at the pinned commit, named after the Equicord and bundle commits. Discord loads the active build directly, so keep it. Its `improvements-build.json` records that every check passed; ImprovementsUpdater never loads a build without one.
   - `tools\pnpm-<version>\` holds pnpm at the version Equicord asks for.

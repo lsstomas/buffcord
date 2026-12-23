@@ -25,8 +25,8 @@ On the server, as the user that runs the job:
 2. **Deploy key:** an SSH key that can write only to this repository.
 
    ```sh
-   ssh-keygen -t ed25519 -N "" -f ~/.ssh/id_ed25519_eqi_deploy -C "equicord-improvements daily job"
-   gh repo deploy-key add ~/.ssh/id_ed25519_eqi_deploy.pub -R lsstomas/equicord-improvements --allow-write --title "daily job"
+   ssh-keygen -t ed25519 -N "" -f ~/.ssh/id_ed25519_eqi_deploy -C "buffcord daily job"
+   gh repo deploy-key add ~/.ssh/id_ed25519_eqi_deploy.pub -R lsstomas/buffcord --allow-write --title "daily job"
    ```
 
    Then add a host alias to `~/.ssh/config`:
@@ -39,7 +39,7 @@ On the server, as the user that runs the job:
        IdentitiesOnly yes
    ```
 
-3. **Clone:** `git clone git@github-eqi:lsstomas/equicord-improvements.git ~/.local/share/equicord-improvements-job/repo`.
+3. **Clone:** `git clone git@github-eqi:lsstomas/buffcord.git ~/.local/share/equicord-improvements-job/repo`.
 4. **Service:** copy `systemd/*` to `~/.config/systemd/user/` and run `systemctl --user daemon-reload`. `loginctl enable-linger` lets it run without a login. Then `systemctl --user enable --now equicord-improvements-daily.timer`: the timer runs the job every day at 06:00 UTC, and Implement runs it on demand. Use `enable`, not only `start`: a timer that is only started doesn't come back after the server or the user's systemd restarts.
 
 To try it without publishing: `node server/daily.mjs --dry-run`, with `--base <branch>` to port a branch other than `main`. A run's log, the agent's output and the record stay in `~/.local/share/equicord-improvements-job/runs/<time>/`.

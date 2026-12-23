@@ -1,5 +1,5 @@
 [Unit]
-Description=Port upstream Equicord and GoLiveBypass updates into equicord-improvements
+Description=Port upstream Equicord and GoLiveBypass updates into buffcord
 Wants=network-online.target
 After=network-online.target
 

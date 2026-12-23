@@ -226,7 +226,7 @@ function fakeMachine({ failAt, loaderForm = "asar", siblings = [] } = {}) {
         const line = args.join(" ");
 
         if (command === "git") {
-            if (args[0] === "clone" && line.includes("equicord-improvements")) {
+            if (args[0] === "clone" && line.includes("buffcord")) {
                 const into = args.at(-1);
                 mkdirSync(join(into, ".git"), { recursive: true });
                 mkdirSync(join(into, "settings"), { recursive: true });
@@ -272,7 +272,7 @@ function fakeMachine({ failAt, loaderForm = "asar", siblings = [] } = {}) {
     mkdirSync(pnpmPackage, { recursive: true });
     writeFileSync(join(pnpmPackage, "package.json"), JSON.stringify({ bin: { pnpm: "pnpm.exe", pnpx: "pnpx.exe" } }));
     writeFileSync(pnpmExe, "");
-    const updater = new Updater({ root, runningBuild, runningResources: resources, bundleUrl: "https://github.com/lsstomas/equicord-improvements.git", exec, pid: 1, isAlive: () => true });
+    const updater = new Updater({ root, runningBuild, runningResources: resources, bundleUrl: "https://github.com/lsstomas/buffcord.git", exec, pid: 1, isAlive: () => true });
     return { root, layout, runningBuild, resources, updater, calls };
 }
 

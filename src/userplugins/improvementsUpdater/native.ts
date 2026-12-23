@@ -14,14 +14,14 @@ import { parseRunRecord, RunRecord } from "./engine/updates";
 import { latestStableRelease, Overview, parseLsRemote, VersionRef } from "./engine/versions";
 import { DEFAULT_PHASES, isServiceRunning, isVpsJobRunning, parseWatchLine, VpsJob, vpsJobOf, watchScript } from "./engine/vps";
 
-const BUNDLE_URL = "https://github.com/lsstomas/equicord-improvements.git";
+const BUNDLE_URL = "https://github.com/lsstomas/buffcord.git";
 const EQUICORD_URL = "https://github.com/Equicord/Equicord.git";
 const EQUICORD_REPO = "Equicord/Equicord";
 const GO_LIVE_BYPASS_URL = "https://github.com/bezumiya/GoLiveBypass.git";
 const GO_LIVE_BYPASS_REPO = "bezumiya/GoLiveBypass";
 // The job publishes its last run on this branch, apart from main.
-const RUN_RECORD_URL = "https://raw.githubusercontent.com/lsstomas/equicord-improvements/updater-status/last-run.json";
-const GITHUB_HEADERS = { "User-Agent": "equicord-improvements-updater", "Accept": "application/vnd.github+json" };
+const RUN_RECORD_URL = "https://raw.githubusercontent.com/lsstomas/buffcord/updater-status/last-run.json";
+const GITHUB_HEADERS = { "User-Agent": "buffcord-updater", "Accept": "application/vnd.github+json" };
 
 const children = new Set<ChildProcess>();
 

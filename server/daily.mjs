@@ -20,7 +20,7 @@ const args = process.argv.slice(2);
 const BASE = args.includes("--base") ? args[args.indexOf("--base") + 1] : "main";
 const DRY_RUN = args.includes("--dry-run");
 const HOME = process.env.EQI_JOB_HOME ?? join(homedir(), ".local", "share", "equicord-improvements-job");
-const REMOTE = process.env.EQI_REMOTE ?? "git@github-eqi:lsstomas/equicord-improvements.git";
+const REMOTE = process.env.EQI_REMOTE ?? "git@github-eqi:lsstomas/buffcord.git";
 const MODEL = process.env.EQI_AGENT_MODEL ?? "gemini-4-neon-high";
 const AGENT_ROUNDS = 2;
 const PLUGIN_DIR = "src/userplugins/goLiveBypass";
@@ -122,7 +122,7 @@ async function publishRecord(record) {
     writeFileSync(join(paths.status, "last-run.json"), `${JSON.stringify(record, null, 4)}\n`);
     writeFileSync(join(paths.status, "runs", `${record.ranAt.slice(0, 10)}.json`), `${JSON.stringify(record, null, 4)}\n`);
     await git(paths.status, ["add", "-A"]);
-    await git(paths.status, ["-c", "user.name=equicord-improvements job", "-c", "user.email=job@equicord-improvements.invalid", "commit", "--quiet", "-m", `run: ${record.outcome} ${record.ranAt}`]);
+    await git(paths.status, ["-c", "user.name=buffcord job", "-c", "user.email=job@buffcord.invalid", "commit", "--quiet", "-m", `run: ${record.outcome} ${record.ranAt}`]);
     await git(paths.status, ["push", "--quiet", "origin", `${STATUS_BRANCH}:${STATUS_BRANCH}`]);
 }
 
@@ -307,7 +307,7 @@ async function main() {
     progress(3);
     // .port/ is in .gitignore, so the agent's scratch stays out of the commit.
     await git(candidate, ["add", "-A"], { step: "Publish" });
-    await git(candidate, ["-c", "user.name=equicord-improvements job", "-c", "user.email=job@equicord-improvements.invalid", "commit", "--quiet", "-F", "-"], { input: message, step: "Publish" });
+    await git(candidate, ["-c", "user.name=buffcord job", "-c", "user.email=job@buffcord.invalid", "commit", "--quiet", "-F", "-"], { input: message, step: "Publish" });
     const commit = await git(candidate, ["rev-parse", "HEAD"]);
     writeFileSync(join(runDir, "commit-message.txt"), message);
 
