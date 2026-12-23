@@ -14,11 +14,10 @@ patches/    The change to LastOnlineTracker
 settings/   My plugin options, without personal data
 tests/      Tests, which run from Equicord's scripts folder
 tools/      Maintainer tools for syncing, privacy checks, pins and build records
-server/     The job that ports upstream updates, started by Implement
-docs/       Porting procedure and the spec for automatic updates
+docs/       Guides for installing and porting, and the spec for updates
 upstream.json  The Equicord commit and GoLiveBypass release this bundle was validated on
 install.mjs Installs everything into an Equicord source, and turns the bundle on
-AGENTS.md   Install and update guide for AI agents
+AGENTS.md   Where an AI agent starts: which guide to follow, and the rules
 ```
 
 `ActivityTracker` depends on files in `voiceChannelLog`. `FakeControls` depends on `FakeMedia` and `FakeDeafen`, so install them together. `install.mjs` does this for you.
@@ -48,11 +47,11 @@ CI runs these on every push and pull request. They need only Node.js 22.12 or ne
 
 ```sh
 node tools/check.mjs
-for test in tools/*.test.mjs server/*.test.mjs; do node "$test"; done
+for test in tools/*.test.mjs; do node "$test"; done
 ```
 
-The tests in `tests/` run inside an Equicord build that has this bundle. [AGENTS.md](AGENTS.md) shows how to make one and run them.
+The tests in `tests/` run inside an Equicord build that has this bundle. Step 3 of [docs/installing.md](docs/installing.md) shows how to make one and run them. Clone Equicord with its `origin` remote, because its build reads it.
 
 ## Pull requests
 
-Branch from `main` and keep one change per pull request, with a test for each bug fix. Write code, commits and docs in English.
+Branch from `main` and keep one change per pull request, with a test for each bug fix. Write code, commits and docs in English. When users will notice the change, start the commit body with a `For you:` list, as [docs/porting.md](docs/porting.md#record) shows: ImprovementsUpdater displays it before they install.

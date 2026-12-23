@@ -6,21 +6,16 @@
 
 import { ChildProcess, spawn } from "child_process";
 import { app, IpcMainInvokeEvent, shell } from "electron";
-import { existsSync } from "original-fs";
 import { basename, dirname, join, resolve } from "path";
 
 import { Exec, Status, Updater } from "./engine/updater";
-import { parseRunRecord, RunRecord } from "./engine/updates";
-import { latestStableRelease, Overview, parseLsRemote, VersionRef } from "./engine/versions";
-import { DEFAULT_PHASES, isServiceRunning, isVpsJobRunning, parseWatchLine, VpsJob, vpsJobOf, watchScript } from "./engine/vps";
+import { equicordVersion, latestStableRelease, Overview, parseLsRemote, touchedBy, VersionRef } from "./engine/versions";
 
 const BUNDLE_URL = "https://github.com/lsstomas/buffcord.git";
 const EQUICORD_URL = "https://github.com/Equicord/Equicord.git";
 const EQUICORD_REPO = "Equicord/Equicord";
 const GO_LIVE_BYPASS_URL = "https://github.com/bezumiya/GoLiveBypass.git";
 const GO_LIVE_BYPASS_REPO = "bezumiya/GoLiveBypass";
-// The job publishes its last run on this branch, apart from main.
-const RUN_RECORD_URL = "https://raw.githubusercontent.com/lsstomas/buffcord/updater-status/last-run.json";
 const GITHUB_HEADERS = { "User-Agent": "buffcord-updater", "Accept": "application/vnd.github+json" };
 
 const children = new Set<ChildProcess>();
@@ -82,87 +77,10 @@ async function attempt<T>(work: () => T | Promise<T>): Promise<Result<T>> {
     }
 }
 
-// ── Implement: the job on the VPS, over SSH ─────────────────────────────────
-
-let vps: VpsJob | null = null;
-let watcher: ChildProcess | null = null;
-
-/** Windows' own OpenSSH client, which reads %USERPROFILE%\.ssh\config like the terminal does. */
-function sshCommand() {
-    if (process.platform !== "win32") return "ssh";
-    const bundled = join(process.env.SystemRoot ?? "C:\\Windows", "System32", "OpenSSH", "ssh.exe");
-    return existsSync(bundled) ? bundled : "ssh";
-}
-
-const validHost = (host: string) => /^[A-Za-z0-9._@-]+$/.test(host);
-
-/**
- * Follows the job on the VPS, starting it first when `start`. Without `start` it only attaches to a run already
- * going, so a run started by hand or from another Discord shows here too.
- */
-function watch(host: string, start: boolean) {
-    if (watcher) return;
-    const startedAt = new Date().toISOString();
-    if (start) vps = { state: "starting", startedAt, phases: DEFAULT_PHASES.map((label, index) => ({ label, state: index ? "waiting" : "running" })) };
-    let followed = start, stderr = "", buffer = "";
-
-    const child = spawn(sshCommand(), ["-o", "BatchMode=yes", "-o", "ConnectTimeout=15", "-o", "ServerAliveInterval=20", host, "sh", "-s"], { env: childEnv(), windowsHide: true, stdio: ["pipe", "pipe", "pipe"] });
-    watcher = child;
-    children.add(child);
-    child.stdin!.end(watchScript(start));
-
-    child.stdout!.on("data", (chunk: Buffer) => {
-        buffer += chunk;
-        const lines = buffer.split("\n");
-        buffer = lines.pop() ?? "";
-        for (const text of lines) {
-            const line = parseWatchLine(text);
-            if (!line) continue;
-            if (!followed && !isServiceRunning(line.active)) continue;
-            if (!followed) vps = null;
-            followed = true;
-            vps = vpsJobOf(line, vps?.startedAt ?? startedAt, vps);
-        }
-    });
-    child.stderr!.on("data", (chunk: Buffer) => { stderr += chunk; });
-    child.on("error", error => { stderr += `${error.message}\n`; });
-    child.on("close", code => {
-        children.delete(child);
-        watcher = null;
-        if (!followed || !isVpsJobRunning(vps)) return;
-        const reason = stderr.trim().split(/\r?\n/).pop();
-        const error = code === 255 ? `Couldn't reach ${host} over SSH${reason ? `: ${reason}` : ""}`
-            : code === 3 ? `The VPS didn't start ${reason ? `the job: ${reason}` : "the job"}`
-                : "The job didn't start on the VPS. Its log is in runs/ there.";
-        vps = { ...vps!, state: "failed", error };
-    });
-}
-
-export function implement(_: IpcMainInvokeEvent, host: string) {
-    return attempt(() => {
-        if (!validHost(host)) throw new Error(`"${host}" isn't an SSH host name`);
-        if (watcher || isVpsJobRunning(vps)) throw new Error("The job is already running on the VPS");
-        watch(host, true);
-        return vps;
-    });
-}
-
-/** Shows a run already going on the VPS, if there is one. */
-export function attach(_: IpcMainInvokeEvent, host: string) {
-    return attempt(() => {
-        if (validHost(host) && !watcher && isSupported()) watch(host, false);
-        return vps;
-    });
-}
-
-export function dismissVpsJob(_: IpcMainInvokeEvent) {
-    if (!isVpsJobRunning(vps)) vps = null;
-}
-
 // ── Status and check ────────────────────────────────────────────────────────
 
-export function getStatus(_: IpcMainInvokeEvent): Promise<Result<Status & { vps: VpsJob | null; }>> {
-    return attempt(() => ({ ...getUpdater().status(), vps }));
+export function getStatus(_: IpcMainInvokeEvent): Promise<Result<Status>> {
+    return attempt(() => getUpdater().status());
 }
 
 async function fetchJson(url: string, headers: Record<string, string> = {}) {
@@ -177,15 +95,15 @@ async function lsRemote(url: string, ...refs: string[]) {
     return parseLsRemote(result.stdout);
 }
 
-async function equicordUpstream(pinned: string | null): Promise<{ ref: VersionRef; ahead: number | null; }> {
+async function equicordUpstream(pinned: string | null): Promise<{ ref: VersionRef; touched: string[] | null; }> {
     const commit = (await lsRemote(EQUICORD_URL, "refs/heads/main")).get("refs/heads/main");
     if (!commit) throw new Error("Equicord has no main branch");
     const [pkg, compare] = await Promise.all([
         fetchJson(`https://raw.githubusercontent.com/${EQUICORD_REPO}/${commit}/package.json`).catch(() => null),
         pinned && pinned !== commit ? fetchJson(`https://api.github.com/repos/${EQUICORD_REPO}/compare/${pinned}...${commit}`, GITHUB_HEADERS).catch(() => null) : null
     ]);
-    const ahead = pinned === commit ? 0 : typeof compare?.ahead_by === "number" ? compare.ahead_by : null;
-    return { ref: { version: typeof pkg?.version === "string" ? pkg.version : null, commit }, ahead };
+    const touched = pinned === commit ? [] : touchedBy(compare?.files);
+    return { ref: { version: equicordVersion(pkg?.version), commit }, touched };
 }
 
 /** GoLiveBypass's newest stable release: GitHub's "latest", else the highest release tag. */
@@ -198,26 +116,18 @@ async function goLiveBypassLatest(): Promise<string | null> {
     return latestStableRelease((await lsRemote(GO_LIVE_BYPASS_URL, "--tags", "refs/tags/v*")).keys());
 }
 
-async function fetchLastRun(): Promise<RunRecord | null> {
-    const response = await fetch(RUN_RECORD_URL, { cache: "no-store" } as RequestInit);
-    if (!response.ok) return null;
-    return parseRunRecord(await response.json());
-}
-
 export function check(_: IpcMainInvokeEvent): Promise<Result<Overview>> {
     return attempt(async () => {
         const local = await getUpdater().check();
-        const [equicord, goLiveBypass, lastRun] = await Promise.all([
+        const [equicord, goLiveBypass] = await Promise.all([
             equicordUpstream(local.mainPins?.equicord.commit ?? null).catch(() => null),
-            goLiveBypassLatest().catch(() => null),
-            fetchLastRun().catch(() => null)
+            goLiveBypassLatest().catch(() => null)
         ]);
         return {
             checkedAt: local.checkedAt,
             mainCommit: local.mainCommit,
             commits: local.commits,
-            lastRun,
-            equicord: { upstream: equicord?.ref ?? null, main: local.mainPins?.equicord ?? null, running: local.runningPins?.equicord ?? null, upstreamAhead: equicord?.ahead ?? null },
+            equicord: { upstream: equicord?.ref ?? null, main: local.mainPins?.equicord ?? null, running: local.runningPins?.equicord ?? null, touched: equicord?.touched ?? null },
             goLiveBypass: { upstream: goLiveBypass ? { version: goLiveBypass, commit: null } : null, main: local.mainPins?.goLiveBypass ?? null, running: local.runningPins?.goLiveBypass ?? null }
         };
     });
@@ -228,7 +138,8 @@ export function check(_: IpcMainInvokeEvent): Promise<Result<Overview>> {
 export function startUpdate(_: IpcMainInvokeEvent) {
     return attempt(async () => {
         if (!isSupported()) throw new Error("Updates run on Windows only");
-        // A cleanup of this Discord holds the same lock for a moment: the update waits for it instead of refusing.
+        // A cleanup of this Discord holds the same lock for a moment, and a check fetches into the same clone: the update
+        // waits for them instead of refusing or failing.
         await getUpdater().idle();
         if (!getUpdater().start()) throw new Error("An update is already running, in this or another Discord window");
         return true;

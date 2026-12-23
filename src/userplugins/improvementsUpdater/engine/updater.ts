@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
-// Builds this repository's main on the PC and switches Discord to it, following AGENTS.md:
+// Builds this repository's main on the PC and switches Discord to it, following docs/installing.md:
 // fetch, install, apply the bundle, type check, every suite, build with --disable-updater.
 // Runs in Discord's main process. Commands go through an injected `exec`, so tests run it on Linux.
 import { appendFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "original-fs";
@@ -12,7 +12,7 @@ import { basename, dirname, join } from "path";
 
 import { acquireLock, buildName, BuildRecord, buildsToRemove, builtAtOf, isProcessAlive, Layout, layoutOf, listBuilds, readRecord, readState, releaseLock, removeBuild, writeRecord, writeState } from "./layout";
 import { buildOfTarget, loaderFolders, patchStockResources, readLoader, retarget, rewriteLoader } from "./loader";
-import { Commit, LOG_FORMAT, parseLog } from "./updates";
+import { BUILD_PATHS, Commit, LOG_FORMAT, parseLog } from "./updates";
 import { Pinned, pinnedIn } from "./versions";
 
 export interface ExecOptions {
@@ -86,6 +86,7 @@ export interface CheckResult {
     checkedAt: string;
     mainCommit: string;
     runningBundleCommit: string | null;
+    /** Commits on main that change what a build contains, and that the running one doesn't have. */
     commits: Commit[];
     /** The versions main pins. */
     mainPins: Pinned | null;
@@ -128,6 +129,7 @@ export class Updater {
     private abort: AbortController | null = null;
     private cleaning: Promise<void> | null = null;
     private tidying: Promise<void> | null = null;
+    private checking: Promise<unknown> | null = null;
     /** Builds being removed in the background: hidden from the list and never switched to. */
     private readonly removing = new Set<string>();
     private tail: string[] = [];
@@ -223,13 +225,20 @@ export class Updater {
         return short ? { equicord: { version: null, commit: short }, goLiveBypass: { version: null, commit: null } } : null;
     }
 
-    async check(): Promise<CheckResult> {
+    check(): Promise<CheckResult> {
+        const run = this.checkMain();
+        const tracked: Promise<unknown> = run.catch(() => { }).finally(() => { if (this.checking === tracked) this.checking = null; });
+        this.checking = tracked;
+        return run;
+    }
+
+    private async checkMain(): Promise<CheckResult> {
         // The update checks the bundle out; a fetch beside it would fight over Git's lock.
         if (this.job?.state === "running") throw new Error("An update is running. Check again when it ends.");
         const mainCommit = await this.syncBundle();
         const running = await this.runningBundleCommit();
         const range = running ? [`${running}..${mainCommit}`] : ["-20", mainCommit];
-        const output = await this.git(["-C", this.layout.bundle, "log", LOG_FORMAT, ...range]);
+        const output = await this.git(["-C", this.layout.bundle, "log", LOG_FORMAT, ...range, "--", ...BUILD_PATHS]);
         return {
             checkedAt: this.now().toISOString(),
             mainCommit,
@@ -430,7 +439,7 @@ export class Updater {
 
         const running = readLoader(this.options.runningResources);
         const current = buildOfTarget(running?.target ?? null);
-        if (!running?.target || !current) throw new Error("This Discord doesn't load a build from the managed folder. Install through AGENTS.md first.");
+        if (!running?.target || !current) throw new Error("This Discord doesn't load a build from the managed folder. Install through docs/installing.md first.");
 
         const folders = loaderFolders(this.options.runningResources);
         this.backupLoaders(folders);
@@ -478,8 +487,9 @@ export class Updater {
         return true;
     }
 
-    /** Resolves once no cleanup runs, so an update started meanwhile finds the lock free. */
+    /** Resolves once no check or cleanup runs, so an update started meanwhile finds Git and the lock free. */
     async idle() {
+        await this.checking;
         await this.tidying;
         await this.cleaning;
     }

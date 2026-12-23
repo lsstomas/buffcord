@@ -4,33 +4,36 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
-// What the header icon and the modal show, shared by both: the last check, the local update, the job on the
-// VPS and the builds. Status is polled while something runs or the modal is open.
+// What the header icon and the modal show, shared by both: the last check, the update on this PC and the builds.
+// Status is polled while an update runs or the modal is open.
 import { plugins } from "@api/PluginManager";
 import { Settings, SettingsStore } from "@api/Settings";
+import { copyWithToast } from "@utils/discord";
 import { relaunch } from "@utils/native";
 import { PluginNative } from "@utils/types";
 import { Alerts, SelectedChannelStore, useEffect, useReducer } from "@webpack/common";
 
 import type { BuildInfo, Status } from "./engine/updater";
-import { AllNeeds, needsOf, Overview } from "./engine/versions";
-import { isVpsJobRunning, VpsJob } from "./engine/vps";
+import type { Overview } from "./engine/versions";
+import { portRequest, skipOf, View, viewOf } from "./engine/view";
 import { settings } from "./settings";
 
 export const Native = VencordNative.pluginHelpers.ImprovementsUpdater as PluginNative<typeof import("./native")>;
 
-export type FullStatus = Status & { vps: VpsJob | null; };
+const REPOSITORY = "https://github.com/lsstomas/buffcord";
 
 export interface UpdaterState {
     supported: boolean;
     overview: Overview | null;
-    status: FullStatus | null;
+    status: Status | null;
     checking: boolean;
     checkError: string | null;
     actionError: string | null;
+    /** When the failed update the user moved on from started. */
+    dismissedJob: string | null;
 }
 
-let state: UpdaterState = { supported: false, overview: null, status: null, checking: false, checkError: null, actionError: null };
+let state: UpdaterState = { supported: false, overview: null, status: null, checking: false, checkError: null, actionError: null, dismissedJob: null };
 const listeners = new Set<() => void>();
 let modalsOpen = 0;
 let poll: ReturnType<typeof setTimeout> | null = null;
@@ -49,41 +52,19 @@ export function useUpdaterState() {
     return state;
 }
 
-export const isBusy = (status: FullStatus | null) => status?.job?.state === "running" || isVpsJobRunning(status?.vps ?? null);
-
-/** The build Discord loads after a restart, when it isn't the one running. */
-export const pendingRestart = (status: FullStatus | null) =>
-    status?.active && status.active.name !== status.running.name ? status.active : null;
-
-export const needsOfState = ({ overview }: UpdaterState): AllNeeds | null => overview && needsOf(overview);
-
-export type Tone = "idle" | "pending" | "busy" | "alert";
-
-export function toneOf(current: UpdaterState): Tone {
-    const { status, overview } = current;
-    if (isBusy(status)) return "busy";
-    const vps = status?.vps?.state;
-    if (status?.job?.state === "failed" || vps === "blocked" || vps === "failed" || vps === "stopped") return "alert";
-    if (!vps && overview?.lastRun?.outcome === "blocked") return "alert";
-    const needs = needsOfState(current);
-    if (pendingRestart(status) || needs?.update || needs?.equicord.implement || needs?.goLiveBypass.implement) return "pending";
-    return "idle";
-}
+export const viewOfState = (current: UpdaterState): View =>
+    viewOf({ ...current, maintainer: settings.store.maintainer, skipped: settings.store.skipped });
 
 function schedule() {
     if (poll) clearTimeout(poll);
     poll = null;
-    const busy = isBusy(state.status);
+    const busy = state.status?.job?.state === "running";
     if (busy || modalsOpen) poll = setTimeout(refreshStatus, busy ? 1500 : 5000);
 }
 
 export async function refreshStatus() {
-    const before = state.status?.vps;
     const result = await Native.getStatus();
     if (result.ok) set({ status: result.value });
-    const after = state.status?.vps;
-    // A port just landed on main: what's there changed.
-    if (isVpsJobRunning(before ?? null) && after?.state === "published") void check();
     schedule();
 }
 
@@ -103,10 +84,24 @@ async function act(work: () => Promise<{ ok: boolean; error?: string; }>) {
     return result.ok;
 }
 
-export const implement = () => act(() => Native.implement(settings.store.vpsHost));
 export const update = () => act(() => Native.startUpdate());
-export const dismissVpsJob = () => act(async () => { await Native.dismissVpsJob(); return { ok: true }; });
 export const openLog = () => Native.openLog();
+
+export function copyRequest() {
+    if (state.overview) void copyWithToast(portRequest(state.overview, REPOSITORY, settings.store.skipped), "Copied. Paste it into your AI agent.");
+}
+
+export function skipUpstream() {
+    if (!state.overview) return;
+    settings.store.skipped = skipOf(state.overview, settings.store.skipped);
+    set({});
+}
+
+/** Leaves a failed update behind, to see what else there is. */
+export function dismissFailure() {
+    set({ dismissedJob: state.status?.job?.startedAt ?? null });
+    void check();
+}
 
 export async function init() {
     set({ supported: await Native.supported() });
@@ -115,7 +110,6 @@ export async function init() {
 
 export function modalOpened() {
     modalsOpen++;
-    void Native.attach(settings.store.vpsHost).then(refreshStatus);
     const stale = !state.overview || Date.now() - Date.parse(state.overview.checkedAt) > 5 * 60 * 1000;
     if (stale && state.status?.job?.state !== "running") void check();
     else void refreshStatus();
@@ -144,12 +138,13 @@ async function enableNewPlugins(build: BuildInfo | null) {
     await VencordNative.settings.set(SettingsStore.plain, "plugins");
 }
 
-export function restartInto(build: BuildInfo | null) {
+/** `asked` when the user already confirmed that Discord restarts. */
+export function restartInto(build: BuildInfo | null, asked = false) {
     const restart = async () => {
         await enableNewPlugins(build);
         relaunch();
     };
-    if (!SelectedChannelStore.getVoiceChannelId()) return void restart();
+    if (asked || !SelectedChannelStore.getVoiceChannelId()) return void restart();
     Alerts.show({
         title: "Restart Discord?",
         body: "You're in a call. Restarting quits Discord completely and leaves the call.",
@@ -167,5 +162,5 @@ export async function switchBuild(name: string) {
         if (result.ok) target = result.value.builds.find(build => build.name === name) ?? null;
         return result;
     });
-    if (ok && state.status && name !== state.status.running.name) restartInto(target);
+    if (ok && state.status && name !== state.status.running.name) restartInto(target, true);
 }

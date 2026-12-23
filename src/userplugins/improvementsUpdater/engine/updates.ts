@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
-// What's new on this repository's main, and what the daily job did last.
+// What's new on this repository's main, in the words the window shows.
 
 export interface Commit {
     hash: string;
@@ -30,28 +30,20 @@ export function parseLog(output: string): Commit[] {
         .filter(commit => /^[0-9a-f]{40}$/.test(commit.hash));
 }
 
-export type RunOutcome = "published" | "nothing-new" | "blocked";
+/** What reaches a build. A commit that only changes docs or tests isn't an update. */
+export const BUILD_PATHS = ["src", "patches", "install.mjs", "upstream.json", "settings/bundle-plugins.json"];
 
-/** The record the daily job publishes outside main after every run. */
-export interface RunRecord {
-    ranAt: string;
-    outcome: RunOutcome;
-    /** The commit it published, for "published". */
-    commit?: string;
-    /** The step that failed, for "blocked". */
-    step?: string;
-    /** The agent's summary, or its explanation of a block. */
-    summary?: string;
+const FOR_YOU = /^For you:[ \t]*\n((?:[ \t]*-[^\n]*(?:\n|$)|[ \t]+[^\n]*(?:\n|$))+)/m;
+
+/** A commit in the user's words: the "For you" list of a port (docs/porting.md), else its subject without the type. */
+function linesOf({ subject, body }: Commit): string[] {
+    const list = FOR_YOU.exec(body)?.[1];
+    if (list) return list.split(/^[ \t]*-[ \t]*/m).map(item => item.replace(/\s+/g, " ").trim()).filter(Boolean);
+    const text = subject.replace(/^[a-z]+(\([^)]*\))?!?:\s*/, "").replace(/ \([0-9a-f]{8}\)/g, "");
+    return [text.charAt(0).toUpperCase() + text.slice(1)];
 }
 
-const OUTCOMES: RunOutcome[] = ["published", "nothing-new", "blocked"];
-
-export function parseRunRecord(value: unknown): RunRecord | null {
-    if (!value || typeof value !== "object") return null;
-    const record = value as Record<string, unknown>;
-    if (typeof record.ranAt !== "string" || Number.isNaN(Date.parse(record.ranAt))) return null;
-    if (!OUTCOMES.includes(record.outcome as RunOutcome)) return null;
-
-    const text = (key: string) => typeof record[key] === "string" ? record[key] as string : undefined;
-    return { ranAt: record.ranAt, outcome: record.outcome as RunOutcome, commit: text("commit"), step: text("step"), summary: text("summary") };
+export function whatsNew(commits: Commit[], max = 4): string[] {
+    const lines = [...new Set(commits.flatMap(linesOf))];
+    return lines.length > max ? [...lines.slice(0, max - 1), `${lines.length - max + 1} more changes`] : lines;
 }

@@ -27,4 +27,4 @@ jobs:
       - name: Privacy and upstream pins
         run: node tools/check.mjs
       - name: Tests
-        run: for test in tools/*.test.mjs server/*.test.mjs; do echo "$test"; node "$test"; done
+        run: for test in tools/*.test.mjs; do echo "$test"; node "$test"; done

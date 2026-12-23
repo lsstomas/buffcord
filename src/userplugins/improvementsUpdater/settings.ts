@@ -7,10 +7,15 @@
 import { definePluginSettings } from "@api/Settings";
 import { OptionType } from "@utils/types";
 
+import type { Skipped } from "./engine/view";
+
 export const settings = definePluginSettings({
-    vpsHost: {
-        type: OptionType.STRING,
-        description: "The SSH host that runs the port job (a Host in %USERPROFILE%\\.ssh\\config). Implement starts the job there.",
-        default: "luis-vps"
+    maintainer: {
+        type: OptionType.BOOLEAN,
+        description: "I maintain buffcord or a fork of it: when Equicord or GoLiveBypass has something new, offer the request to give my AI agent.",
+        default: false
     }
-});
+}).withPrivateSettings<{
+    /** The upstream versions the maintainer chose to skip. */
+    skipped?: Skipped;
+}>();

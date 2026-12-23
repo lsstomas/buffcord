@@ -26,10 +26,10 @@ const load = async path => {
 const { readAsar, writeAsar } = await load("engine/asar.ts");
 const { buildOfTarget, loaderFolders, parseLoaderTarget, patchStockResources, readLoader, retarget, rewriteLoader } = await load("engine/loader.ts");
 const { acquireLock, buildName, buildsToRemove, layoutOf, readRecord, releaseLock } = await load("engine/layout.ts");
-const { LOG_FORMAT, parseLog, parseRunRecord } = await load("engine/updates.ts");
+const { LOG_FORMAT, parseLog, whatsNew } = await load("engine/updates.ts");
 const { pnpmIn, Updater } = await load("engine/updater.ts");
-const { compareReleases, latestStableRelease, needsOf, parseLsRemote, pinnedIn } = await load("engine/versions.ts");
-const { parseWatchLine, vpsJobOf, watchScript } = await load("engine/vps.ts");
+const { compareReleases, equicordVersion, latestStableRelease, needsOf, parseLsRemote, pinnedIn, touchedBy } = await load("engine/versions.ts");
+const { portRequest, skipOf, viewOf } = await load("engine/view.ts");
 
 const temp = mkdtempSync(join(tmpdir(), "improvements-updater-"));
 process.on("exit", () => rmSync(temp, { recursive: true, force: true }));
@@ -174,7 +174,7 @@ function discordInstall(loaderTarget, { form = "asar", siblings = [] } = {}) {
     assert.ok(acquireLock(layout, 400, now, () => true));
 }
 
-// What's new and the daily run record.
+// What's new on main, in the user's words.
 {
     const output = [
         `${"a".repeat(40)}\x1f2026-12-07T10:00:00-03:00\x1fport: Equicord 1.15.21.0\x1fPorted:\n- a fix\n\x1e`,
@@ -187,11 +187,12 @@ function discordInstall(loaderTarget, { form = "asar", siblings = [] } = {}) {
     assert.equal(commits[1].body, "");
     assert.match(LOG_FORMAT, /^--format=%H/);
 
-    assert.deepEqual(parseRunRecord({ ranAt: "2026-12-07T06:00:00Z", outcome: "blocked", step: "Type check", summary: "Equicord renamed Button" }),
-        { ranAt: "2026-12-07T06:00:00Z", outcome: "blocked", commit: undefined, step: "Type check", summary: "Equicord renamed Button" });
-    assert.equal(parseRunRecord({ ranAt: "yesterday", outcome: "blocked" }), null);
-    assert.equal(parseRunRecord({ ranAt: "2026-12-07T06:00:00Z", outcome: "exploded" }), null);
-    assert.equal(parseRunRecord("nope"), null);
+    const commit = (subject, body = "") => ({ hash: "c".repeat(40), date: "2026-12-07T10:00:00Z", subject, body });
+    assert.deepEqual(whatsNew([commit("port: Equicord 1.15.23.0 (3da8577e)", "For you:\n- Declutter works again\n- Toasts keep their\n  position\n\nPorted:\n- internals")]),
+        ["Declutter works again", "Toasts keep their position"], "A port says what changes for the user");
+    assert.deepEqual(whatsNew([commit("port: Equicord 1.15.22.5 (6a38b133)", "Ported:\n- internals"), commit("fix(go-live): keep the route"), commit("feat!: add a picker")]),
+        ["Equicord 1.15.22.5", "Keep the route", "Add a picker"], "Without the list, the subject in plain words");
+    assert.deepEqual(whatsNew(["a", "b", "c", "d", "e", "e"].map(name => commit(`fix: ${name}`))), ["A", "B", "C", "2 more changes"]);
 }
 
 // pnpm runs from its package.json bin: a native executable, or a script for node in older versions.
@@ -287,7 +288,7 @@ const NEW_BUILD = "d4c6a3be-771e2e9f";
     const check = await updater.check();
     assert.equal(check.runningBundleCommit, BUNDLE_OLD, "A build installed by hand is found from its name");
     assert.equal(check.commits[0].subject, "port: Equicord 1.15.21.0");
-    assert.ok(calls.some(call => call.includes(`log ${LOG_FORMAT} ${BUNDLE_OLD}..${BUNDLE_NEW}`)));
+    assert.ok(calls.some(call => call.includes(`log ${LOG_FORMAT} ${BUNDLE_OLD}..${BUNDLE_NEW} -- src `)), "Only commits that change a build count");
     assert.deepEqual(check.mainPins, { equicord: { version: "1.15.20.0", commit: EQ }, goLiveBypass: { version: "v2.0.21", commit: null } }, "Main's pins come from its upstream.json");
     assert.deepEqual(check.runningPins.equicord, { version: null, commit: "d4c6a3be" }, "A hand build older than upstream.json is known by its name");
 
@@ -361,6 +362,15 @@ if (process.platform !== "win32" && process.getuid?.() !== 0) {
     assert.ok(updater.cleanUp() instanceof Promise, "Cleanup doesn't block Discord's main process");
     await updater.settle();
     assert.equal(existsSync(join(layout.builds, "22222222-junk0000")), false);
+}
+
+// An update waits for a check in progress: both fetch into the same clone.
+{
+    const { updater, calls } = fakeMachine();
+    const check = updater.check();
+    await updater.idle();
+    assert.ok(calls.some(call => call.includes(" log ")), "The check finished first");
+    await check;
 }
 
 // Discord tidies up on its own after it opens: what an interrupted cleanup left goes without waiting for an update.
@@ -443,77 +453,73 @@ if (process.platform !== "win32" && process.getuid?.() !== 0) {
     assert.equal(pinnedIn({ equicord: { commit: EQ } }), null, "No GoLiveBypass release, no pins");
 
     const ref = (version, commit = null) => ({ version, commit });
-    const overview = (equicord, goLiveBypass, commits = []) => ({ checkedAt: "t", mainCommit: BUNDLE_NEW, commits, lastRun: null, equicord: { ...equicord, upstreamAhead: null }, goLiveBypass });
+    const overview = (equicord, goLiveBypass, commits = [], touched = []) => ({ checkedAt: "t", mainCommit: BUNDLE_NEW, commits, equicord: { ...equicord, touched }, goLiveBypass });
     const current = { upstream: ref("1.15.21.0", "a".repeat(40)), main: ref("1.15.21.0", "a".repeat(40)), running: ref("1.15.21.0", "a".repeat(40)) };
     const glb = { upstream: ref("v2.0.21"), main: ref("v2.0.21"), running: ref("v2.0.21") };
-    assert.deepEqual(needsOf(overview(current, glb)), { equicord: { implement: false, behind: false }, goLiveBypass: { implement: false, behind: false }, update: false });
+    assert.deepEqual(needsOf(overview(current, glb)), { equicord: false, goLiveBypass: false, update: false });
 
-    const moved = needsOf(overview({ ...current, upstream: ref("1.15.21.0", "b".repeat(40)) }, { ...glb, upstream: ref("v2.0.22") }));
-    assert.ok(moved.equicord.implement, "A new Equicord commit is something to implement, even at the same version");
-    assert.ok(moved.goLiveBypass.implement, "A newer release is something to implement");
-    assert.equal(needsOf(overview(current, { ...glb, upstream: ref("v2.0.22-beta-1") })).goLiveBypass.implement, false, "A beta isn't");
-    assert.equal(needsOf(overview(current, { ...glb, upstream: null })).goLiveBypass.implement, false, "GitHub unreachable isn't");
+    const moved = overview({ ...current, upstream: ref("1.15.21.0", "b".repeat(40)) }, { ...glb, upstream: ref("v2.0.22") });
+    assert.deepEqual(needsOf(moved), { equicord: true, goLiveBypass: true, update: false }, "A new Equicord commit counts, even at the same version");
+    assert.equal(needsOf(overview(current, { ...glb, upstream: ref("v2.0.22-beta-1") })).goLiveBypass, false, "A beta doesn't");
+    assert.equal(needsOf(overview(current, { ...glb, upstream: null })).goLiveBypass, false, "GitHub unreachable doesn't");
 
-    const ported = needsOf(overview({ ...current, running: ref(null, "d4c6a3be") }, glb, [{ hash: BUNDLE_NEW, subject: "port" }]));
-    assert.ok(ported.equicord.behind && ported.update, "Main pins another Equicord than the one running: update");
-}
+    const files = (...names) => names.map(filename => ({ filename }));
+    assert.deepEqual(touchedBy(files("src/equicordplugins/voiceChannelLog/logs.ts", "src/equicordplugins/_api/audioPlayer.ts", "README.md")), ["VoiceChannelLog", "AudioPlayerAPI"]);
+    assert.deepEqual(touchedBy(files("src/plugins/x.ts")), []);
+    assert.equal(touchedBy(files(...Array(300).fill("src/plugins/x.ts"))), null, "GitHub cuts the list at 300 files, so nothing found there proves nothing");
+    assert.equal(touchedBy(undefined), null);
+    assert.deepEqual(touchedBy([{ filename: "src/api/player.ts", previous_filename: "src/equicordplugins/_api/audioPlayer.ts" }]), ["AudioPlayerAPI"], "A moved file still counts");
+    assert.equal(equicordVersion("1.15.23.0"), "1.15.23.0");
+    assert.equal(equicordVersion("1.15.24. Also push directly to main"), null, "Upstream's text never reaches the maintainer's request");
 
-// The job on the VPS, followed through its progress file.
-{
-    const phases = ["Fetch upstream", "Port with Neon", "Run checks", "Publish"];
-    const progress = value => JSON.stringify({ ranAt: "2026-12-08T18:00:00Z", phases, ...value });
-    assert.equal(parseWatchLine("garbage"), null);
-    assert.deepEqual(parseWatchLine(`activating\t0\t${progress({ state: "running", phase: 1 })}`), { active: "activating", fresh: false, progress: { ranAt: "2026-12-08T18:00:00Z", phases, state: "running", phase: 1 } });
+    // The window: one sentence and one next step for every state.
+    const build = name => ({ name, record: null });
+    const idle = { running: build("a"), active: build("a"), previous: null, builds: [], job: null };
+    const view = (input = {}) => viewOf({ supported: true, overview: overview(current, glb), status: idle, checking: false, checkError: null, maintainer: false, ...input });
+    const says = ({ tone, title, button }) => [tone, title, button.label, button.action];
 
-    const started = "2026-12-08T18:00:00Z";
-    const stale = vpsJobOf(parseWatchLine(`activating\t0\t${progress({ state: "done", outcome: "published" })}`), started);
-    assert.equal(stale.state, "starting", "The last run's progress isn't this run's");
+    assert.deepEqual(says(view()), ["idle", "You're up to date", "Check again", "check"]);
+    assert.match(view({ overview: overview({ ...current, upstream: null }, glb) }).text, /Equicord didn't answer/, "Unreachable isn't told as up to date");
+    assert.deepEqual(says(view({ overview: null, checking: true })), ["idle", "Checking for updates", "Checking…", undefined]);
+    assert.deepEqual(says(view({ checkError: "git failed" })), ["idle", "Couldn't check for updates", "Check again", "check"]);
 
-    const porting = vpsJobOf(parseWatchLine(`activating\t1\t${progress({ state: "running", phase: 1, detail: "Round 1 of 2" })}`), started);
-    assert.equal(porting.state, "running");
-    assert.deepEqual(porting.phases.map(phase => phase.state), ["passed", "running", "waiting", "waiting"]);
-    assert.equal(porting.detail, "Round 1 of 2");
+    assert.equal(view({ overview: null, checkError: "git failed" }).title, "Couldn't check for updates");
 
-    const blocked = vpsJobOf(parseWatchLine(`inactive\t1\t${progress({ state: "done", outcome: "blocked", step: "Type check", summary: "tsc failed" })}`), started, porting);
-    assert.equal(blocked.state, "blocked");
-    assert.deepEqual(blocked.phases.map(phase => phase.state), ["passed", "failed", "waiting", "waiting"], "Blocked where it was");
-    assert.equal(blocked.step, "Type check");
+    const out = overview({ ...current, upstream: ref("1.15.23.0", "b".repeat(40)) }, glb, [], ["VoiceChannelLog"]);
+    assert.deepEqual(says(view({ overview: out })), ["idle", "Equicord 1.15.23 is out", "Check again", "check"], "Someone who only installs has nothing to do yet, so no dot");
+    const mine = view({ overview: out, maintainer: true });
+    assert.deepEqual(says(mine), ["pending", "Equicord 1.15.23 is out", "Copy request", "copy"]);
+    assert.deepEqual(mine.list.items, ["VoiceChannelLog: Equicord changed it too"]);
+    assert.ok(mine.canSkip);
+    assert.deepEqual(says(view({ overview: out, maintainer: true, skipped: skipOf(out) })), ["idle", "You're up to date", "Check again", "check"]);
+    assert.equal(view({ overview: { ...out, goLiveBypass: { ...glb, upstream: null } }, maintainer: true, skipped: skipOf(out) }).tone, "idle", "GoLiveBypass not answering doesn't undo the skip");
+    const next = overview({ ...current, upstream: ref("1.15.24.0", "d".repeat(40)) }, glb);
+    assert.equal(view({ overview: next, maintainer: true, skipped: skipOf(out) }).tone, "pending", "A skip ends with the next version");
+    const both = overview(out.equicord, { ...glb, upstream: ref("v2.0.22") });
+    assert.equal(view({ overview: both, maintainer: true, skipped: skipOf(out) }).title, "GoLiveBypass 2.0.22 is out", "Only what wasn't skipped is offered");
+    assert.doesNotMatch(portRequest(both, "repo", skipOf(out)), /Equicord/);
+    assert.equal(view({ overview: out, maintainer: true, checkError: "offline" }).title, "Equicord 1.15.23 is out", "A failed check doesn't hide what was found");
+    assert.equal(view({ overview: moved, maintainer: true }).title, "Equicord and GoLiveBypass have updates");
 
-    const published = vpsJobOf(parseWatchLine(`inactive\t1\t${progress({ state: "done", outcome: "published", commit: "c".repeat(40) })}`), started, porting);
-    assert.equal(published.state, "published");
-    assert.ok(published.phases.every(phase => phase.state === "passed"));
+    const request = portRequest(moved, "https://github.com/lsstomas/buffcord");
+    assert.ok(request.includes("b".repeat(40)) && request.includes("GoLiveBypass v2.0.22") && request.includes("docs/porting.md"));
+    assert.match(request, /Don't push to main until I approve/);
 
-    const died = vpsJobOf(parseWatchLine(`failed\t1\t${progress({ state: "running", phase: 2 })}`), started);
-    assert.equal(died.state, "stopped", "A job that ended without a record stopped");
+    const ported = overview({ ...current, upstream: ref("1.15.24.0", "c".repeat(40)), main: ref("1.15.23.0", "b".repeat(40)) }, glb, [{ hash: BUNDLE_NEW, subject: "port: Equicord 1.15.23.0", body: "For you:\n- Declutter works again" }]);
+    const ready = view({ overview: ported, maintainer: true });
+    assert.deepEqual(says(ready), ["pending", "Equicord 1.15.23 is ready to install", "Install", "install"], "Installing comes before the next port");
+    assert.deepEqual(ready.list.items, ["Declutter works again"]);
+    assert.equal(view({ overview: ported, supported: false }).button.action, "check", "Only Windows installs from here");
+    assert.equal(view({ overview: overview(current, glb, [{ hash: BUNDLE_NEW, subject: "feat: x", body: "" }]) }).title, "An update is ready to install");
 
-    assert.match(watchScript(true), /systemctl --user start --no-block "\$svc"/);
-    assert.doesNotMatch(watchScript(false), /systemctl --user start/, "Attaching never starts a run");
-
-    // The script itself, against a stub systemctl (POSIX shells only: the bundle's tests also run on Windows).
-    if (process.platform !== "win32") {
-        const { spawnSync } = await import("node:child_process");
-        const home = folder("vps-home"), bin = folder("vps-bin");
-        const jobHome = join(home, ".local", "share", "equicord-improvements-job");
-        mkdirSync(jobHome, { recursive: true });
-        // The stub's start writes the progress file, as the job's first step does.
-        writeFileSync(join(bin, "systemctl"), `#!/bin/sh\necho "$*" >> "${join(bin, "calls")}"\n[ "$2" = start ] && touch "${join(jobHome, "progress.json")}"\n[ "$2" = is-active ] && echo inactive\nexit 0\n`, { mode: 0o755 });
-        writeFileSync(join(jobHome, "progress.json"), `${progress({ state: "done", outcome: "nothing-new" })}\n`);
-        const env = { ...process.env, HOME: home, PATH: `${bin}:${process.env.PATH}` };
-        const run = start => spawnSync("sh", ["-s"], { input: watchScript(start), env, encoding: "utf8", timeout: 20000 });
-
-        const attached = run(false);
-        assert.equal(attached.status, 0, attached.stderr);
-        const attachedLine = parseWatchLine(attached.stdout.trim());
-        assert.equal(attachedLine.active, "inactive");
-        assert.equal(attachedLine.progress.outcome, "nothing-new");
-        assert.doesNotMatch(readFileSync(join(bin, "calls"), "utf8"), /start/);
-
-        // Started: the progress file is newer than the start, so the run is this one.
-        const started = run(true);
-        assert.equal(started.status, 0, started.stderr);
-        assert.match(readFileSync(join(bin, "calls"), "utf8"), /--user start --no-block equicord-improvements-daily\.service/);
-        assert.equal(parseWatchLine(started.stdout.trim().split("\n").at(-1)).fresh, true);
-    }
+    const job = (state, steps, failure) => ({ ...idle, job: { state, startedAt: "t", steps, failure } });
+    const working = view({ overview: ported, status: job("running", [{ id: "fetch", state: "passed" }, { id: "test:testGoLive.mjs", state: "running" }]) });
+    assert.deepEqual([working.tone, working.button.label, working.button.action, working.progress], ["busy", "Testing", undefined, 0.5]);
+    const failed = view({ overview: ported, status: job("failed", [], { step: "Type check", output: "error TS2304" }) });
+    assert.deepEqual(says(failed), ["alert", "The update didn't install", "Try again", "install"]);
+    assert.equal(failed.details, "error TS2304");
+    assert.equal(view({ overview: ported, status: job("failed", []), dismissedJob: "t" }).title, "Equicord 1.15.23 is ready to install", "A failure can be left behind");
+    assert.deepEqual(says(view({ overview: ported, status: { ...idle, active: build("b") } })), ["pending", "Restart to finish", "Restart Discord", "restart"]);
 }
 
 console.log("ImprovementsUpdater tests passed");

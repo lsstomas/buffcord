@@ -10,7 +10,7 @@ import definePlugin from "@utils/types";
 
 import { iconFor, IconIdle, TONE_LABEL } from "./icons";
 import { settings } from "./settings";
-import { check, init, Native, stopPolling, toneOf, useUpdaterState } from "./store";
+import { check, init, Native, stopPolling, useUpdaterState, viewOfState } from "./store";
 import { openUpdates } from "./UpdatesModal";
 
 const CHECK_EVERY_MS = 12 * 60 * 60 * 1000;
@@ -21,7 +21,8 @@ let timers: ReturnType<typeof setTimeout>[] = [];
 
 function UpdatesButton() {
     const state = useUpdaterState();
-    const tone = toneOf(state);
+    settings.use(["maintainer"]);
+    const { tone } = viewOfState(state);
     return <HeaderBarButton onClick={openUpdates} tooltip={`Updates: ${TONE_LABEL[tone]}`} aria-label={`Updates, ${TONE_LABEL[tone]}`} icon={iconFor(tone)} />;
 }
 
@@ -41,7 +42,7 @@ async function tidyInBackground() {
 
 export default definePlugin({
     name: "ImprovementsUpdater",
-    description: "An icon in the top bar for Equicord Improvements updates: see what's new upstream and on your main, port it on your VPS, build it here and switch between your last builds.",
+    description: "An icon in the top bar for buffcord updates: see if there's something new, install it, and go back to an earlier version.",
     authors: [{ name: "Luis", id: 0n }],
     tags: ["Utility"],
     enabledByDefault: true,

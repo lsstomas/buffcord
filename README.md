@@ -52,7 +52,7 @@ buffcord is a bundle of 13 plugins for [Equicord](https://github.com/Equicord/Eq
 
 | Plugin | What it does | Origin |
 |---|---|---|
-| **ImprovementsUpdater** | An icon in the top bar opens a window that compares Equicord and GoLiveBypass upstream, this repository's `main` and your PC. **Implement** ports upstream on your server, **Update** builds `main` on your PC, and **Builds** switches between the last three builds. Windows only | Original |
+| **ImprovementsUpdater** | An icon in the top bar opens a window that says whether there's something new, installs it with one click and goes back to an earlier version. Windows only | Original |
 
 Fake modes are controlled from the eye button next to the camera inside a call. It opens a Discord menu with a checkbox and an icon for each mode, and the button stays highlighted while any mode is on. Errors show under the mode in the menu. Screen share shows "Waiting for Discord" until Discord confirms it, and can be cancelled while waiting. Fake Deafen first mutes the real microphone; you can then control it normally. The old microphone, deafen and camera menu entries have been removed.
 
@@ -62,9 +62,9 @@ Fake modes are controlled from the eye button next to the camera inside a call. 
 
 Give your agent this:
 
-> Follow AGENTS.md in https://github.com/lsstomas/buffcord to install these plugins.
+> Follow docs/installing.md in https://github.com/lsstomas/buffcord to install these plugins.
 
-It builds the pinned Equicord with this bundle, runs the type check and every test, and changes Discord only if everything passes. It backs up Discord's loader and your Equicord settings first, and asks before closing Discord. Your themes, plugin data and options are kept. [AGENTS.md](AGENTS.md) is the full guide, for installing and for repairing an install.
+It builds the pinned Equicord with this bundle, runs the type check and every test, and changes Discord only if everything passes. It backs up Discord's loader and your Equicord settings first, and asks before closing Discord. Your themes, plugin data and options are kept. [docs/installing.md](docs/installing.md) is the full guide, for installing and for repairing an install.
 
 On Windows, builds and backups live in `%LOCALAPPDATA%\EquicordImprovements`, the project's former name. Discord loads the active build from there, so keep that folder.
 
@@ -94,12 +94,14 @@ node buffcord/install.mjs --enable
 
 ## Updating
 
-On Windows, **ImprovementsUpdater** adds an icon to Discord's top bar, beside GoLiveBypass's shield. A dot means there's something to do. Its window has a tab for Equicord and one for GoLiveBypass, each with three versions: upstream, this repository's `main` and the build you run.
+On Windows, **ImprovementsUpdater** adds an icon to Discord's top bar, beside GoLiveBypass's shield. A dot means there's something to do. Its window says one thing at a time, with one button for the next step:
 
-- **Check for updates** asks GitHub directly, in a second or two.
-- **Implement** appears when upstream has something `main` doesn't. It starts the port job on your server over SSH ([server/](server/README.md)): an AI agent adapts the bundle, every check runs, and the result is published to `main`. The window follows each phase.
-- **Update** appears when `main` has something your build doesn't. It builds the new version in the background, and **Restart Discord** switches to it.
-- **Builds** keeps your last three builds, so you can switch back to any of them.
+- **Install** appears when this repository has a new version. It builds and tests it in the background, then asks you to restart Discord.
+- **Earlier versions** lists your last three, so you can go back to one that worked.
+
+When Equicord or GoLiveBypass releases something new, this bundle has to be adjusted to it first. The window tells you it's out, and the dot appears once you can install it. You need no server and no AI subscription.
+
+**If you maintain this bundle or a fork**, turn on the maintainer option in ImprovementsUpdater's settings. The window then shows what a new upstream may break, and **Copy request** gives you the text to paste into your own AI agent. The agent follows [docs/porting.md](docs/porting.md) and stops for your approval before anything reaches `main`. In a fork, change the repository's address in `native.ts` and `store.ts` of `src/userplugins/improvementsUpdater`.
 
 Equicord's own updater is built out, because it would replace these builds.
 

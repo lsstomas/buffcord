@@ -4,6 +4,3 @@ equicord-all-backup*.json
 *.jsonl
 *.log
 node_modules/
-
-# The daily job's scratch: the agent's context and verdict.
-.port/

@@ -5,8 +5,8 @@
  */
 
 // Where each project stands in three places: upstream, this repository's main (its upstream.json) and the
-// build Discord runs. Implement ports upstream into main on the VPS; Update builds main on this PC.
-import type { Commit, RunRecord } from "./updates";
+// build Discord runs. A port brings upstream into main (docs/porting.md); an update builds main on this PC.
+import type { Commit } from "./updates";
 
 export interface VersionRef {
     /** Equicord's package.json version, or GoLiveBypass's release tag. Null when unknown. */
@@ -24,14 +24,13 @@ export interface Project {
 export interface Overview {
     checkedAt: string;
     equicord: Project & {
-        /** How many commits upstream is ahead of the commit pinned on main, when GitHub said. */
-        upstreamAhead: number | null;
+        /** The bundle's plugins that replace files changed upstream since the pinned commit. Null when GitHub didn't say. */
+        touched: string[] | null;
     };
     goLiveBypass: Project;
     mainCommit: string;
     /** Commits on main that the running build doesn't have. */
     commits: Commit[];
-    lastRun: RunRecord | null;
 }
 
 /** The versions a bundle commit pins in its upstream.json. */
@@ -44,7 +43,7 @@ const RELEASE = /^v(\d+)\.(\d+)\.(\d+)$/;
 
 export const isStableRelease = (tag: string | null | undefined): tag is string => !!tag && RELEASE.test(tag);
 
-/** Compares two stable release tags, as server/decide.mjs does: negative, zero or positive. */
+/** Compares two stable release tags: negative, zero or positive. */
 export function compareReleases(a: string, b: string) {
     const left = RELEASE.exec(a), right = RELEASE.exec(b);
     if (!left || !right) throw new Error(`Not a stable release tag: ${left ? b : a}`);
@@ -54,6 +53,12 @@ export function compareReleases(a: string, b: string) {
     }
     return 0;
 }
+
+/**
+ * Equicord's version from its package.json, or null for anything but numbers: it goes into the request the
+ * maintainer gives an AI agent, where other text from upstream would read as the maintainer's own words.
+ */
+export const equicordVersion = (value: unknown) => typeof value === "string" && /^\d{1,6}(\.\d{1,6}){2,3}$/.test(value) ? value : null;
 
 /** `git ls-remote` output as ref → commit. Peeled tags (`^{}`) win over the tag object. */
 export function parseLsRemote(output: string): Map<string, string> {
@@ -88,39 +93,38 @@ export function pinnedIn(upstreamJson: unknown): Pinned | null {
     };
 }
 
+/** The Equicord paths install.mjs replaces, by plugin: an upstream fix there is lost until it's ported. */
+const REPLACED: Array<[plugin: string, path: string]> = [
+    ["VoiceChannelLog", "src/equicordplugins/voiceChannelLog/"],
+    ["ToastNotifications", "src/equicordplugins/toastNotifications/"],
+    ["AudioPlayerAPI", "src/equicordplugins/_api/audioPlayer.ts"]
+];
+
+/** GitHub's compare lists at most this many files, so a full list may be missing some. */
+const COMPARE_MAX_FILES = 300;
+
+export function touchedBy(files: unknown): string[] | null {
+    if (!Array.isArray(files)) return null;
+    // A moved file has its old path, the one install.mjs replaces, in previous_filename.
+    const names = files.flatMap(file => [String(file?.filename ?? ""), String(file?.previous_filename ?? "")]);
+    const touched = REPLACED.filter(([, path]) => names.some(name => name.startsWith(path))).map(([plugin]) => plugin);
+    return touched.length < REPLACED.length && files.length >= COMPARE_MAX_FILES ? null : touched;
+}
+
 export interface Needs {
-    /** Upstream has something main doesn't: Implement ports it. */
-    implement: boolean;
-    /** Main pins something other than what Discord runs. */
-    behind: boolean;
-}
-
-function equicordNeeds({ upstream, main, running }: Project): Needs {
-    return {
-        implement: !!upstream?.commit && !!main?.commit && upstream.commit !== main.commit,
-        behind: !!main?.commit && !!running?.commit && main.commit !== running.commit
-    };
-}
-
-function goLiveBypassNeeds({ upstream, main, running }: Project): Needs {
-    const newer = (a: string | null | undefined, b: string | null | undefined) => isStableRelease(a) && isStableRelease(b) && compareReleases(a, b) > 0;
-    return {
-        implement: newer(upstream?.version, main?.version),
-        behind: !!main?.version && !!running?.version && main.version !== running.version
-    };
-}
-
-export interface AllNeeds {
-    equicord: Needs;
-    goLiveBypass: Needs;
-    /** Main has commits the running build doesn't: Update builds them. */
+    /** Upstream has an Equicord that main doesn't. */
+    equicord: boolean;
+    /** Upstream has a GoLiveBypass release that main doesn't. */
+    goLiveBypass: boolean;
+    /** Main has something the running build doesn't: an update builds it. */
     update: boolean;
 }
 
-export function needsOf(overview: Overview): AllNeeds {
+export function needsOf({ equicord, goLiveBypass, commits }: Overview): Needs {
+    const latest = goLiveBypass.upstream?.version, pinned = goLiveBypass.main?.version;
     return {
-        equicord: equicordNeeds(overview.equicord),
-        goLiveBypass: goLiveBypassNeeds(overview.goLiveBypass),
-        update: overview.commits.length > 0
+        equicord: !!equicord.upstream?.commit && !!equicord.main?.commit && equicord.upstream.commit !== equicord.main.commit,
+        goLiveBypass: isStableRelease(latest) && isStableRelease(pinned) && compareReleases(latest, pinned) > 0,
+        update: commits.length > 0
     };
 }

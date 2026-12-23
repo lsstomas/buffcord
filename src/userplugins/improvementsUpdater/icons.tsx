@@ -4,10 +4,10 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
-import type { Tone } from "./store";
+import type { Tone } from "./engine/view";
 
 export const TONE_LABEL: Record<Tone, string> = {
-    idle: "up to date",
+    idle: "nothing to do",
     pending: "update available",
     busy: "working",
     alert: "needs attention"
