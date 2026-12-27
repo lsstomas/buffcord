@@ -14,6 +14,15 @@
     display: flex;
     flex-direction: column;
     gap: 16px;
+    outline: none;
+    color: var(--iu-text);
+    font-family: var(--font-primary);
+    font-size: 14px;
+    line-height: 20px;
+}
+
+/* Under the icon. Opened from the Toolbox with the icon away, a Discord modal is around it instead. */
+.vc-iu-hangs {
     box-sizing: border-box;
     width: min(400px, calc(100vw - 24px));
     max-height: calc(100vh - 72px);
@@ -21,13 +30,8 @@
     padding: 16px 20px 12px;
     border: 1px solid var(--iu-line);
     border-radius: 12px;
-    outline: none;
     background: var(--background-surface-high, var(--background-floating, #27272d));
     box-shadow: var(--shadow-high, 0 12px 32px rgb(0 0 0 / 50%));
-    color: var(--iu-text);
-    font-family: var(--font-primary);
-    font-size: 14px;
-    line-height: 20px;
 }
 
 /* Greens, lilacs and reds that keep their contrast on a white window. */

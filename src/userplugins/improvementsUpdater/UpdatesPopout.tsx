@@ -9,14 +9,14 @@ import "./updater.css";
 import { HeaderBarButton } from "@api/HeaderBar";
 import ErrorBoundary from "@components/ErrorBoundary";
 import type { PopoutProps } from "@vencord/discord-types";
-import { Alerts, Popout, useEffect, useRef, useState } from "@webpack/common";
+import { Alerts, closeModal, Modal, openModal, Popout, useEffect, useRef, useState } from "@webpack/common";
 import type { ReactNode } from "react";
 
 import type { BuildEntry, Status } from "./engine/updater";
 import type { Action, Mood, Part, View } from "./engine/view";
 import { ArrowIcon, BuffcordMark, EquicordIcon, GoLiveIcon, UpdatesIcon } from "./icons";
 import { settings } from "./settings";
-import { check, closeUpdates, copyRequest, dismissFailure, openLog, popoutClosed, popoutOpened, restartInto, skipUpstream, switchBuild, toggleUpdates, update, useUpdaterState, viewOfState } from "./store";
+import { check, closeUpdates, copyRequest, dismissFailure, iconShown, openLog, popoutClosed, popoutOpened, restartInto, setOpenAlone, skipUpstream, switchBuild, toggleUpdates, update, useUpdaterState, viewOfState } from "./store";
 
 const when = (iso: string) => new Date(iso).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
@@ -103,7 +103,8 @@ function Earlier({ status }: { status: Status; }) {
 
 type Panel = "list" | "details" | "earlier";
 
-const Updates = ErrorBoundary.wrap(function Updates({ setPopoutRef }: Pick<PopoutProps, "setPopoutRef">) {
+const Updates = ErrorBoundary.wrap(function Updates({ setPopoutRef }: Partial<Pick<PopoutProps, "setPopoutRef">>) {
+    const hangs = !!setPopoutRef;
     settings.use(["maintainer", "skipped"]);
     const state = useUpdaterState();
     const [open, setOpen] = useState<Panel | null>(null);
@@ -122,12 +123,11 @@ const Updates = ErrorBoundary.wrap(function Updates({ setPopoutRef }: Pick<Popou
 
     return (
         <section
-            className="vc-iu-panel"
-            role="dialog"
-            aria-label="Updates"
+            className={`vc-iu-panel${hangs ? " vc-iu-hangs" : ""}`}
+            {...hangs && { role: "dialog", "aria-label": "Updates" }}
             tabIndex={-1}
             ref={element => { panel.current = element; setPopoutRef?.(element); }}
-            onKeyDown={event => { if (event.key === "Escape") { event.stopPropagation(); closeUpdates(); } }}
+            onKeyDown={event => { if (hangs && event.key === "Escape") { event.stopPropagation(); closeUpdates(); } }}
         >
             <header className="vc-iu-head">
                 <BuffcordMark />
@@ -162,12 +162,18 @@ const Updates = ErrorBoundary.wrap(function Updates({ setPopoutRef }: Pick<Popou
     );
 }, { noop: true });
 
+setOpenAlone(() => {
+    const key = openModal(props => <Modal {...props} size="sm" title="Updates"><Updates /></Modal>);
+    return () => closeModal(key);
+});
+
 /** The icon in the top bar, and the window under it. */
 export function UpdatesButton() {
     const ref = useRef<HTMLDivElement>(null);
     const state = useUpdaterState();
     settings.use(["maintainer", "skipped"]);
     const { hint } = viewOfState(state);
+    useEffect(iconShown, []);
     return (
         <Popout
             targetElementRef={ref}

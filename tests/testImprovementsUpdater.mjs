@@ -592,4 +592,42 @@ if (process.platform !== "win32" && process.getuid?.() !== 0) {
     assert.equal(view({ overview: ported, status: { ...idle, active: build("b") } }).button.action, "restart", "A build without a record still restarts");
 }
 
+// The window hangs from the icon, and opens alone when TopBarIcons took the icon away.
+{
+    const stub = { name: "stub", setup(b) {
+        b.onResolve({ filter: /^(@|\.\/settings$)/ }, ({ path }) => ({ path, namespace: "stub" }));
+        b.onLoad({ filter: /.*/, namespace: "stub" }, () => ({ contents: "module.exports = globalThis.__updaterStub", loader: "js" }));
+    } };
+    const result = await build({ entryPoints: [fileURLToPath(new URL("../src/userplugins/improvementsUpdater/store.ts", import.meta.url))], bundle: true, write: false, format: "cjs", platform: "node", plugins: [stub] });
+    const answer = async () => ({ ok: true, value: { running: { name: "a", record: null }, active: null, builds: [], job: null } });
+    globalThis.__updaterStub = { settings: { store: {} }, useReducer: () => [0, () => { }], useEffect() { } };
+    globalThis.VencordNative = { pluginHelpers: { ImprovementsUpdater: { getStatus: answer, check: async () => ({ ok: false, error: "offline" }), supported: async () => true } } };
+    const module = { exports: {} };
+    new Function("module", "exports", "require", result.outputFiles[0].text)(module, module.exports, createRequire(import.meta.url));
+    const store = module.exports, open = () => store.useUpdaterState().open;
+
+    const alone = [];
+    store.setOpenAlone(() => { alone.push("open"); return () => alone.push("close"); });
+    store.openUpdates();
+    assert.deepEqual([alone, open()], [["open"], false], "Without the icon, the window opens alone");
+    store.popoutOpened();
+    store.openUpdates();
+    assert.deepEqual(alone, ["open"], "Not twice");
+    store.closeUpdates();
+    store.popoutClosed();
+    store.closeUpdates();
+    assert.deepEqual(alone, ["open", "close"], "Closing reaches the one that opened alone, once");
+
+    const iconGone = store.iconShown();
+    store.openUpdates();
+    assert.deepEqual([alone.length, open()], [2, true], "With the icon, it hangs from it");
+    store.closeUpdates();
+    assert.equal(open(), false);
+    iconGone();
+    store.openUpdates();
+    assert.equal(alone.at(-1), "open");
+    await new Promise(resolve => setTimeout(resolve, 20));
+    store.stopPolling();
+}
+
 console.log("ImprovementsUpdater tests passed");

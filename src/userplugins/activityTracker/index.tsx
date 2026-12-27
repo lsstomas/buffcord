@@ -442,6 +442,9 @@ export default definePlugin({
         icon: RadarIcon,
         render: OpenDashboardButton
     },
+    toolboxActions: {
+        "Activity Tracker": () => openDashboard()
+    },
 
     start() {
         void loadState().then(archiveHistory).catch(error => console.error("[ActivityTracker] Failed to load data:", error));

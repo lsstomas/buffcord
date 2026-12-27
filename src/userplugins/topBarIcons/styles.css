@@ -1,0 +1,67 @@
+.vc-tbi-list {
+    margin: 0;
+    padding: 0;
+    color: var(--text-default, #dbdee1);
+    list-style: none;
+}
+
+.vc-tbi-list li {
+    display: grid;
+    grid-template-columns: 24px minmax(0, 1fr) auto;
+    align-items: center;
+    column-gap: 12px;
+    min-height: 52px;
+}
+
+.vc-tbi-list li + li { border-top: 1px solid var(--border-subtle, rgb(128 128 128 / 20%)); }
+
+.vc-tbi-icon {
+    display: grid;
+    place-items: center;
+}
+
+.vc-tbi-name {
+    font-size: 15px;
+    font-weight: 500;
+    line-height: 20px;
+}
+
+.vc-tbi-name small {
+    margin-inline-start: 8px;
+    color: var(--text-muted, #a5a7ad);
+    font-size: 13px;
+    font-weight: 400;
+}
+
+.vc-tbi-choices {
+    display: grid;
+    grid-auto-columns: 76px;
+    grid-auto-flow: column;
+    gap: 2px;
+    padding: 2px;
+    border-radius: 8px;
+    background: rgb(128 128 128 / 16%);
+}
+
+.vc-tbi-choices button {
+    height: 32px;
+    padding: 0;
+    border: 0;
+    border-radius: 6px;
+    background: none;
+    color: var(--text-muted, #a5a7ad);
+    font: inherit;
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+}
+
+.vc-tbi-choices button:not(:disabled):hover { color: var(--text-strong, #f2f3f5); }
+.vc-tbi-choices button[aria-pressed="true"] { background: var(--brand-500, #5865f2); color: #fff; }
+.vc-tbi-choices button[aria-pressed="true"]:hover { color: #fff; }
+.vc-tbi-choices button:disabled { cursor: default; opacity: 0.4; }
+
+.vc-tbi-choices button:focus-visible {
+    outline: 2px solid var(--focus-primary, #00a8fc);
+    outline-offset: 1px;
+}

@@ -37,6 +37,9 @@ export interface UpdaterState {
 
 let state: UpdaterState = { supported: false, overview: null, status: null, checking: false, checkError: null, actionError: null, dismissedJob: null, open: false };
 const listeners = new Set<() => void>();
+let icons = 0, windows = 0;
+let openAlone: (() => () => void) | null = null;
+let closeAlone: (() => void) | null = null;
 let poll: ReturnType<typeof setTimeout> | null = null;
 
 function set(patch: Partial<UpdaterState>) {
@@ -60,7 +63,7 @@ function schedule() {
     if (poll) clearTimeout(poll);
     poll = null;
     const busy = state.status?.job?.state === "running";
-    if (busy || state.open) poll = setTimeout(refreshStatus, busy ? 1500 : 5000);
+    if (busy || windows) poll = setTimeout(refreshStatus, busy ? 1500 : 5000);
 }
 
 export async function refreshStatus() {
@@ -110,16 +113,36 @@ export async function init() {
 }
 
 export const toggleUpdates = () => set({ open: !state.open });
-export const closeUpdates = () => set({ open: false });
-export const openUpdates = () => set({ open: true });
+export function closeUpdates() {
+    closeAlone?.();
+    closeAlone = null;
+    set({ open: false });
+}
+
+
+/** Counts the icon in the top bar, which the window hangs from. TopBarIcons can take it away. */
+export function iconShown() {
+    icons++;
+    return () => void icons--;
+}
+
+/** How to open the window without the icon. It returns how to close it. */
+export const setOpenAlone = (open: () => () => void) => { openAlone = open; };
+
+export function openUpdates() {
+    if (icons) set({ open: true });
+    else if (!windows) closeAlone = openAlone?.() ?? null;
+}
 
 export function popoutOpened() {
+    windows++;
     const stale = !state.overview || Date.now() - Date.parse(state.overview.checkedAt) > 5 * 60 * 1000;
     if (stale && state.status?.job?.state !== "running") void check();
     else void refreshStatus();
 }
 
 export function popoutClosed() {
+    windows--;
     set({ open: false });
     schedule();
 }

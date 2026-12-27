@@ -1763,6 +1763,9 @@
             "useServer": false,
             "serverSelf": false
         },
+        "TopBarIcons": {
+            "enabled": true
+        },
         "VoiceChannelFinder": {
             "enabled": true
         },

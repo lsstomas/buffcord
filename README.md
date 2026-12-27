@@ -14,7 +14,7 @@
 
 </div>
 
-buffcord is a bundle of 13 plugins for [Equicord](https://github.com/Equicord/Equicord), a Discord client mod: some original, some improved versions of other people's work. It drops into any Equicord source, and every version is checked against one pinned Equicord commit before it is published.
+buffcord is a bundle of 14 plugins for [Equicord](https://github.com/Equicord/Equicord), a Discord client mod: some original, some improved versions of other people's work. It drops into any Equicord source, and every version is checked against one pinned Equicord commit before it is published.
 
 > [!WARNING]
 > Client mods break Discord's Terms of Service and can get your account punished. Use these at your own risk, and respect the people you share Discord with.
@@ -47,6 +47,14 @@ buffcord is a bundle of 13 plugins for [Equicord](https://github.com/Equicord/Eq
 | **LastOnlineTracker** | Shows when someone went offline, including on their profile | [LastOnlineTracker](https://github.com/k1ng0p/LastOnlineTracker), modified |
 | **LastMessageDate** | Finds someone's last message in a server, only when you click | Original |
 | **ClientModDetector** | Marks people who left visible traces of a modified client | Original |
+
+### Top bar
+
+| Plugin | What it does | Origin |
+|---|---|---|
+| **TopBarIcons** | Choose which icons stay in Discord's top bar, which move into the Equicord Toolbox and which hide, Discord's Help and Inbox included | Original |
+
+At first it hides Help and moves the message log of MessageLoggerEnhanced into the Toolbox. Change it under **Choose top bar icons** in the Toolbox, or in the plugin's settings.
 
 ### Updates
 
