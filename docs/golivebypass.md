@@ -11,3 +11,5 @@ Local revision `2.0.13-improvements.3` merges all upstream GoLiveBypass files to
 Local revision `2.0.13-improvements.4` removes the plugin's own updater from the panel's **Advanced** tab and keeps it off: ImprovementsUpdater brings new GoLiveBypass releases through a port, which keeps these changes, while the plugin's updater would download upstream's files over them.
 
 Local revision `2.0.13-improvements.5` keeps the current route while **Optimize** tests routes on Windows, as Linux already did: Discord keeps its calls and streams during the two minutes, and switches to the new route only at the end. A test that fails or is cancelled leaves the route as it was.
+
+Local revision `2.0.13-improvements.6` brings the plugin up to upstream 2.0.24. On Windows, the Proton helper is the new one, which recovers from a corrupted saved session by itself when you sign in again. On Linux, turning the bypass on works again in recent clients, such as Vesktop 1.7.3, that block the password prompt, and on systems where AppArmor blocks WireGuard's `wg` tool.

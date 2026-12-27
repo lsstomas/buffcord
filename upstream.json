@@ -6,11 +6,11 @@
     },
     "goLiveBypass": {
         "repository": "https://github.com/bezumiya/GoLiveBypass.git",
-        "release": "v2.0.22",
+        "release": "v2.0.24",
         "olderMergeBases": {},
         "protonHelper": {
-            "url": "https://github.com/bezumiya/GoLiveBypass/releases/download/v2.0.22/proton-confgen-2.0.22-win-x64.exe",
-            "sha256": "d25016f174266d74d4a567010d56c1d6db70addf2b68014710241cdf11e445ef"
+            "url": "https://github.com/bezumiya/GoLiveBypass/releases/download/v2.0.24/proton-confgen-2.0.24-win-x64.exe",
+            "sha256": "9c8f220c1d5d179c78c583cb8983da1d42b0f3d1ffb4e7894012b4959daf335b"
         }
     }
 }

@@ -604,4 +604,16 @@ function harness({ hellos = [true], probes = ["MX"], hasRoute = true, startFails
     }
 }
 
+// systemd expands ${NAME} and $$ in the arguments of systemd-run, so the WireGuard script must arrive with each $ doubled.
+{
+    const { linuxWireGuardSetconfCommand, systemdRunArgs } = await load("vpn-linux.ts");
+    const [shell, args] = linuxWireGuardSetconfCommand("/bin/sh", "/usr/bin/wg", "golive0", "/tmp/profile.conf");
+    const sent = systemdRunArgs(shell, args);
+    const received = sent.slice(sent.indexOf("--") + 1).map(arg => {
+        assert.doesNotMatch(arg.replaceAll("$$", ""), /\$/, "No single $ is left for systemd to expand");
+        return arg.replaceAll("$$", () => "$");
+    });
+    assert.deepEqual(received, [shell, ...args], "The command arrives as it was written");
+}
+
 console.log("go-live: all tests passed");

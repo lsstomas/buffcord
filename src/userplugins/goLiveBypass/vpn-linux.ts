@@ -26,10 +26,13 @@ export const DEFAULT_COMMAND_TIMEOUT_MS = 15_000;
 // Explica falhas de elevação que o usuário pode resolver, em vez de devolver o texto cru do
 // pkexec ("Error executing command as another user: Request dismissed", que não diz nada).
 export function linuxAuthorizationGuidance(detail: string, filePath = ""): string | null {
+    if (/pkexec must be setuid root|no_new_privs|NoNewPrivs/i.test(detail)) {
+        return "O processo atual está com NoNewPrivs ativo (restrição do kernel/Electron que impede o setuid do pkexec). Garanta que 'systemd-run --user' está disponível na sessão do usuário e tente de novo.";
+    }
     if (/Request dismissed|No authentication agent|no agent|not authorized|dismissed|authentication agent/i.test(detail)) {
         return "O polkit não conseguiu pedir autorização (diálogo recusado ou sem agente de autenticação). Instale ou inicie um agente do polkit (polkit-gnome, lxqt-policykit, kde-polkit ou o do seu ambiente) e tente de novo.";
     }
-    if (/pkexec/i.test(filePath) && /expirou após \d+ms/i.test(detail)) {
+    if (/(?:pkexec|systemd-run)/i.test(filePath) && /expirou após \d+ms/i.test(detail)) {
         return "O pedido de autorização não foi respondido a tempo. Responda o diálogo do polkit (ou configure um agente de autenticação) e tente de novo.";
     }
     return null;
@@ -418,6 +421,191 @@ export function wireGuardModuleLoadFailureMessage(): string {
     return `O módulo WireGuard não carregou no kernel em execução (${release}). Ative ou instale o módulo (ex.: wireguard-dkms, ou o pacote de módulos do seu kernel) e tente de novo.`;
 }
 
+export const LINUX_WG_SETCONF_MARKER = "_golive_wg_setconf";
+
+// Aplica configuracao WireGuard dentro do processo elevado sem depender de leitura de arquivos
+// pertencentes ao usuario (bloqueados por perfis AppArmor do `wg` em modo enforce, ex.:
+// `fopen: Permission denied`). Tenta em ordem:
+//   1. Arquivo 0600 root-owned em /etc/wireguard/golive-<token>.conf (criacao atomica O_EXCL).
+//   2. Pipe anonimo via /dev/stdin.
+//   3. Caminho original (ultimo recurso).
+export function linuxWireGuardSetconfCommand(
+    shellPath: string,
+    wgPath: string,
+    interfaceName: string,
+    configPath: string,
+    etcDir: string = "/etc/wireguard",
+): LinuxPrivilegedCommand {
+    if (!isValidLinuxName(interfaceName, MAX_LINUX_INTERFACE_LEN) || isProtectedLinuxName(interfaceName)) {
+        throw new Error(`Nome de interface Linux inválido ou protegido: '${interfaceName}'`);
+    }
+    const script = [
+        "set -u",
+        'wg_bin="$1"',
+        'iface="$2"',
+        'src="$3"',
+        'etc_dir="$4"',
+        'etc_tmp=""',
+        'err_file=""',
+        "cleanup_wg_tmp() {",
+        '    if [ -n "$etc_tmp" ]; then',
+        '        rm -f -- "$etc_tmp" 2>/dev/null || true',
+        '        etc_tmp=""',
+        "    fi",
+        "}",
+        "cleanup_all() {",
+        "    cleanup_wg_tmp",
+        '    if [ -n "$err_file" ]; then',
+        '        rm -f -- "$err_file" 2>/dev/null || true',
+        '        err_file=""',
+        "    fi",
+        "}",
+        "trap cleanup_all 0",
+        "trap 'cleanup_all; exit 129' HUP",
+        "trap 'cleanup_all; exit 130' INT",
+        "trap 'cleanup_all; exit 143' TERM",
+        'if [ ! -f "$src" ] || [ -L "$src" ]; then',
+        '    printf "%s\\n" "Arquivo temporario WireGuard invalido ou symlink." >&2',
+        "    exit 1",
+        "fi",
+        'conf_data="$(cat -- "$src")" || {',
+        '    printf "%s\\n" "Nao consegui ler a configuracao temporaria do WireGuard." >&2',
+        "    exit 1",
+        "}",
+        'if [ -z "$conf_data" ]; then',
+        '    printf "%s\\n" "Configuracao temporaria do WireGuard vazia." >&2',
+        "    exit 1",
+        "fi",
+        'err_file="$(mktemp 2>/dev/null || true)"',
+        "last_rc=1",
+        'last_err=""',
+        "open_denied=0",
+        "redact_err() {",
+        `    printf "%s\\n" "$1" | sed -e 's/\\([Pp][Rr][Ii][Vv][Aa][Tt][Ee][Kk][Ee][Yy][[:space:]]*=[[:space:]]*\\).*/\\1[REDACTED]/g' -e 's/\\([Pp][Rr][Ee][Ss][Hh][Aa][Rr][Ee][Dd][Kk][Ee][Yy][[:space:]]*=[[:space:]]*\\).*/\\1[REDACTED]/g'`,
+        "}",
+        "read_err() {",
+        '    if [ -n "$err_file" ] && [ -f "$err_file" ]; then',
+        '        cat -- "$err_file" 2>/dev/null || true',
+        "    fi",
+        "}",
+        "is_open_error() {",
+        '    msg="$1"',
+        '    target="$2"',
+        '    case "$msg" in',
+        '        *"Unable to modify interface"*) return 1 ;;',
+        '        *"fopen:"*|*"Permission denied"*|*"Operation not permitted"*) return 0 ;;',
+        "    esac",
+        '    if [ -n "$target" ]; then',
+        '        case "$msg" in',
+        '            *"$target"*": No such file or directory"*) return 0 ;;',
+        "        esac",
+        "    fi",
+        "    return 1",
+        "}",
+        "try_file() {",
+        '    target="$1"',
+        '    if [ -n "$err_file" ]; then',
+        '        : > "$err_file"',
+        '        "$wg_bin" setconf "$iface" "$target" 2>"$err_file"',
+        "        last_rc=$?",
+        '        last_err="$(read_err)"',
+        "    else",
+        '        "$wg_bin" setconf "$iface" "$target"',
+        "        last_rc=$?",
+        '        last_err=""',
+        "    fi",
+        '    return "$last_rc"',
+        "}",
+        "try_stdin() {",
+        '    if [ -n "$err_file" ]; then',
+        '        : > "$err_file"',
+        '        printf "%s\\n" "$conf_data" | "$wg_bin" setconf "$iface" /dev/stdin 2>"$err_file"',
+        "        last_rc=$?",
+        '        last_err="$(read_err)"',
+        "    else",
+        '        printf "%s\\n" "$conf_data" | "$wg_bin" setconf "$iface" /dev/stdin',
+        "        last_rc=$?",
+        '        last_err=""',
+        "    fi",
+        '    return "$last_rc"',
+        "}",
+        "tried=0",
+        "should_fallback=1",
+        'if [ -n "$etc_dir" ] && [ -d "$etc_dir" ] && [ ! -L "$etc_dir" ]; then',
+        '    old_umask="$(umask)"',
+        "    umask 077",
+        "    set -C",
+        "    i=0",
+        '    while [ "$i" -lt 8 ]; do',
+        '        tok=""',
+        "        if [ -r /proc/sys/kernel/random/uuid ]; then",
+        '            tok="$(cat /proc/sys/kernel/random/uuid 2>/dev/null || true)"',
+        "        fi",
+        '        if [ -z "$tok" ]; then',
+        '            tok="$$-${i}-$(od -An -N8 -tx1 /dev/urandom 2>/dev/null | tr -d \' \\n\' || true)"',
+        "        fi",
+        `        tok="$(printf "%s" "$tok" | tr -cd 'A-Za-z0-9-')"`,
+        '        [ -n "$tok" ] || tok="$$-${i}"',
+        '        cand="$etc_dir/golive-${tok}.conf"',
+        '        if (printf "%s\\n" "$conf_data" > "$cand") 2>/dev/null; then',
+        '            etc_tmp="$cand"',
+        "            break",
+        "        fi",
+        "        i=$((i + 1))",
+        "    done",
+        "    set +C",
+        '    umask "$old_umask"',
+        '    if [ -n "$etc_tmp" ] && [ -f "$etc_tmp" ] && [ ! -L "$etc_tmp" ]; then',
+        "        tried=1",
+        '        if try_file "$etc_tmp"; then',
+        "            cleanup_wg_tmp",
+        "            exit 0",
+        "        fi",
+        "        cleanup_wg_tmp",
+        '        if is_open_error "$last_err" "$cand"; then',
+        "            open_denied=1",
+        '        elif [ -n "$err_file" ]; then',
+        "            should_fallback=0",
+        "        fi",
+        "    fi",
+        "fi",
+        'if [ "$should_fallback" -eq 1 ]; then',
+        "    tried=1",
+        "    if try_stdin; then",
+        "        exit 0",
+        "    fi",
+        '    if is_open_error "$last_err" "/dev/stdin"; then',
+        "        open_denied=1",
+        '    elif [ -n "$err_file" ]; then',
+        "        open_denied=0",
+        "        should_fallback=0",
+        "    else",
+        "        open_denied=0",
+        "    fi",
+        "fi",
+        'if [ "$should_fallback" -eq 1 ]; then',
+        "    tried=1",
+        '    if try_file "$src"; then',
+        "        exit 0",
+        "    fi",
+        '    if is_open_error "$last_err" "$src"; then',
+        "        open_denied=1",
+        "    else",
+        "        open_denied=0",
+        "    fi",
+        "fi",
+        'if [ -n "$last_err" ]; then',
+        '    redact_err "$last_err" >&2',
+        "fi",
+        'if [ "$open_denied" -eq 1 ]; then',
+        '    printf "%s\\n" "Dica AppArmor: o utilitario wg pode estar em modo enforce bloqueando a leitura da configuracao. Verifique dmesg/journalctl e, se confirmar negacao no perfil do wg, libere /etc/wireguard/golive-*.conf r, ou /tmp/tmp.* r, em /etc/apparmor.d/local/wg e recarregue o perfil." >&2',
+        "fi",
+        '[ "$tried" -eq 1 ] || printf "%s\\n" "Nao foi possivel aplicar a configuracao WireGuard." >&2',
+        'exit "${last_rc:-1}"',
+    ].join("\n");
+    return [shellPath, ["-c", script, LINUX_WG_SETCONF_MARKER, wgPath, interfaceName, configPath, etcDir]];
+}
+
 // Checagem que entra na MESMA sequencia elevada do modprobe: `modprobe` pode sair com 0 sem
 // carregar nada (modulo de outro kernel, assinatura recusada, embutido sem suporte) e o erro
 // que sobra e o `ip: Unknown device type`, que nao diz o que fazer (relato do beta-22 no Linux).
@@ -661,15 +849,32 @@ export function isProcessInNamespace(namespace?: string, env: NodeJS.ProcessEnv 
     }
 }
 
+export function isProcessNoNewPrivs(statusPath = "/proc/self/status"): boolean {
+    if (!isLinux()) return false;
+    try {
+        return /^NoNewPrivs:\s*1$/m.test(fs.readFileSync(statusPath, "utf8"));
+    } catch {
+        return false;
+    }
+}
+
+/**
+ * Arguments that make `systemd-run --user` run a command and wait for it. systemd expands `${NAME}` and turns `$$`
+ * into `$` in every argument before the command sees it, so each `$` goes doubled: the WireGuard script has its own.
+ */
+export function systemdRunArgs(file: string, args: string[]): string[] {
+    return ["--user", "--collect", "--quiet", "--wait", "--pipe", "--", file, ...args.map(arg => arg.split("$").join("$$"))];
+}
+
 interface CommandSpec {
     file: string;
     args: string[];
 }
 
-function resolveCommandInvocation(
+export function resolveCommandInvocation(
     binaryPath: string,
     args: string[],
-    options: { elevated: boolean; inNamespace: boolean; isFlatpakEnv: boolean; env?: NodeJS.ProcessEnv }
+    options: { elevated: boolean; inNamespace: boolean; isFlatpakEnv: boolean; env?: NodeJS.ProcessEnv; noNewPrivs?: boolean }
 ): CommandSpec {
     const env = options.env || process.env;
     let cmdFile = binaryPath;
@@ -684,6 +889,7 @@ function resolveCommandInvocation(
         cmdFile = pkexec;
     }
 
+    const noNewPrivs = options.noNewPrivs ?? isProcessNoNewPrivs();
     if (options.isFlatpakEnv) {
         const flatpakSpawn = findSystemBinary("flatpak-spawn", env);
         if (!flatpakSpawn) {
@@ -694,14 +900,17 @@ function resolveCommandInvocation(
         }
         cmdArgs = ["--host", cmdFile, ...cmdArgs];
         cmdFile = flatpakSpawn;
-    } else if (options.inNamespace) {
+    } else if (options.inNamespace || (options.elevated && noNewPrivs)) {
+        // NoNewPrivs=1 bloqueia o setuid do pkexec; delegar ao systemd --user executa com NoNewPrivs=0.
         const systemdRun = findSystemBinary("systemd-run", env);
         if (!systemdRun) {
             throw new Error(
-                "Utilitário 'systemd-run' não encontrado para ponte de comunicação com o host a partir do namespace de rede."
+                options.inNamespace
+                    ? "Utilitário 'systemd-run' não encontrado para ponte de comunicação com o host a partir do namespace de rede."
+                    : "Utilitário 'systemd-run' não encontrado para executar 'pkexec' a partir de um processo com NoNewPrivs."
             );
         }
-        cmdArgs = ["--user", "--wait", "--pipe", cmdFile, ...cmdArgs];
+        cmdArgs = systemdRunArgs(cmdFile, cmdArgs);
         cmdFile = systemdRun;
     }
 
@@ -851,6 +1060,9 @@ export function failedPrivilegedStep(stderr: string, commandCount: number): numb
 // de argumentos com espaço (o script do `sh -c`), para não levar arquivo temporário ao log.
 export function describeLinuxPrivilegedCommand(command: LinuxPrivilegedCommand): string {
     const args = [...command[1]];
+    if (args[0] === "-c" && args[2] === LINUX_WG_SETCONF_MARKER && args[4]) {
+        return `wg setconf ${args[4]}`;
+    }
     if (args[0] === "-n") args.splice(0, 2);
     const words: string[] = [];
     for (const arg of args) {
@@ -996,11 +1208,12 @@ function shouldUseTerminalAuthorizationFallback(error: unknown): boolean {
 const AUTHORIZATION_TERMINAL_TITLE = "GoLiveBypass — autorização do sistema";
 const AUTHORIZATION_TERMINALS = ["alacritty", "foot", "kitty", "xterm", "gnome-terminal", "konsole"] as const;
 
-function resolveTerminalAuthorizationSpec(
+export function resolveTerminalAuthorizationSpec(
     pkexec: string,
     commandPath: string,
     env: NodeJS.ProcessEnv,
     commandArgs: string[] = [],
+    noNewPrivs = isProcessNoNewPrivs(),
 ): CommandSpec | null {
     const elevatedArgs = [pkexec, commandPath, ...commandArgs];
     for (const name of AUTHORIZATION_TERMINALS) {
@@ -1019,7 +1232,15 @@ function resolveTerminalAuthorizationSpec(
                             ? ["--wait", `--title=${AUTHORIZATION_TERMINAL_TITLE}`, "--", ...elevatedArgs]
                             : ["--wait", "--title", AUTHORIZATION_TERMINAL_TITLE, "-e", ...elevatedArgs];
 
-        if (!isFlatpak(env)) return { file: terminal, args: terminalArgs };
+        if (!isFlatpak(env)) {
+            if (noNewPrivs) {
+                const systemdRun = findSystemBinary("systemd-run", env);
+                if (systemdRun) {
+                    return { file: systemdRun, args: systemdRunArgs(terminal, terminalArgs) };
+                }
+            }
+            return { file: terminal, args: terminalArgs };
+        }
         const flatpakSpawn = findSystemBinary("flatpak-spawn", env);
         if (flatpakSpawn) return { file: flatpakSpawn, args: ["--host", terminal, ...terminalArgs] };
     }
@@ -1092,7 +1313,10 @@ export async function requestLinuxAuthorization(options?: {
     }
 }
 
-export function linuxDependencyIssues(env: NodeJS.ProcessEnv = process.env): string[] {
+export function linuxDependencyIssues(
+    env: NodeJS.ProcessEnv = process.env,
+    options?: { noNewPrivs?: boolean },
+): string[] {
     if (!isLinux()) {
         return ["GoLiveBypass no Linux é suportado apenas em ambientes Linux."];
     }
@@ -1102,6 +1326,7 @@ export function linuxDependencyIssues(env: NodeJS.ProcessEnv = process.env): str
     const hasPkexec = Boolean(findSystemBinary("pkexec", env));
     const isFlat = isFlatpak(env);
     const inNs = isProcessInNamespace(undefined, env);
+    const noNewPrivs = options?.noNewPrivs ?? isProcessNoNewPrivs();
 
     if (!hasIp) {
         issues.push("Utilitário 'ip' (iproute2) não encontrado. Instale o pacote iproute2 no sistema.");
@@ -1121,10 +1346,14 @@ export function linuxDependencyIssues(env: NodeJS.ProcessEnv = process.env): str
         if (!hasFlatpakSpawn) {
             issues.push("Ponte Flatpak ('flatpak-spawn') não encontrada. Verifique se o Discord possui permissão de host.");
         }
-    } else if (inNs) {
+    } else if (inNs || noNewPrivs) {
         const hasSystemdRun = Boolean(findSystemBinary("systemd-run", env));
         if (!hasSystemdRun) {
-            issues.push("Utilitário 'systemd-run' não encontrado para ponte de comunicação com o host a partir do namespace.");
+            issues.push(
+                inNs
+                    ? "Utilitário 'systemd-run' não encontrado para ponte de comunicação com o host a partir do namespace."
+                    : "Utilitário 'systemd-run' não encontrado para executar 'pkexec' com NoNewPrivs ativo."
+            );
         }
     }
     return issues;
@@ -1134,12 +1363,13 @@ export const linuxDependenciesSync = linuxDependencyIssues;
 
 export async function linuxDependencyStatus(
     prompt = false,
-    options?: { timeoutMs?: number; env?: NodeJS.ProcessEnv }
+    options?: { timeoutMs?: number; env?: NodeJS.ProcessEnv; noNewPrivs?: boolean }
 ): Promise<LinuxDependencyStatus> {
     const env = options?.env || process.env;
     const isLinuxEnv = isLinux();
     const isFlat = isFlatpak(env);
     const inNs = isProcessInNamespace(undefined, env);
+    const noNewPrivs = options?.noNewPrivs ?? isProcessNoNewPrivs();
 
     const ipPath = findSystemBinary("ip", env);
     const wgPath = findSystemBinary("wg", env);
@@ -1159,14 +1389,14 @@ export async function linuxDependencyStatus(
     const hasFlatpakSpawn = Boolean(flatpakSpawnPath);
     const hasSystemdRun = Boolean(systemdRunPath);
 
-    const issues = linuxDependencyIssues(env);
+    const issues = linuxDependencyIssues(env, { noNewPrivs });
     const missing: string[] = [];
     if (!hasIp) missing.push("ip");
     if (!hasWg) missing.push("wg");
     if (moduleIssue) missing.push("wireguard-kernel-module");
     if (!hasPkexec) missing.push("pkexec");
     if (isFlat && !hasFlatpakSpawn) missing.push("flatpak-spawn");
-    if (!isFlat && inNs && !hasSystemdRun) missing.push("systemd-run");
+    if (!isFlat && (inNs || noNewPrivs) && !hasSystemdRun) missing.push("systemd-run");
 
     let elevationOk = hasPkexec;
     let authError: string | undefined;
@@ -1630,10 +1860,11 @@ export async function startLinuxNetwork(
 
         // A sequência inteira roda sob uma única autorização; o rollback permanece dentro do
         // mesmo processo root para não abrir uma segunda janela de senha em caso de falha.
+        const shellPath = findSystemBinary("sh") || "/bin/sh";
         commands.push(
             [ipPath, ["netns", "add", namespace]],
             [ipPath, ["link", "add", interfaceName, "type", "wireguard"]],
-            [wgPath, ["setconf", interfaceName, tempConfigFile]],
+            linuxWireGuardSetconfCommand(shellPath, wgPath, interfaceName, tempConfigFile),
             [ipPath, ["link", "set", interfaceName, "netns", namespace]],
             [ipPath, ["-n", namespace, "link", "set", "lo", "up"]],
         );

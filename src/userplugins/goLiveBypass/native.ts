@@ -72,10 +72,12 @@ import {
     hostEnvironmentFromFlatpak,
     isFlatpak as isLinuxFlatpak,
     isProcessInNamespace,
+    isProcessNoNewPrivs,
     isValidLinuxName,
     linuxAuthorizationGuidance,
     linuxEnvironmentSnapshot,
     relaunchEnvironment,
+    systemdRunArgs,
     waitForFile,
 } from "./vpn-linux";
 import { installerFolderDiagnosis, windowsEnvironmentSnapshot } from "./vpn-windows";
@@ -83,7 +85,7 @@ import * as proton from "./vpn-proton";
 import { disposeWireSockSnapshotWorker } from "./vpn-snapshot-worker";
 import { safeDiagnosticDetail } from "./vpn-types";
 
-const PLUGIN_VERSION = "2.0.13-improvements.5";
+const PLUGIN_VERSION = "2.0.13-improvements.6";
 const PLUGIN_ASSET = "goLiveBypass-vencord.zip";
 const PLUGIN_CHECKSUM_ASSET = `${PLUGIN_ASSET}.sha256`;
 const GITHUB_RELEASES_URL = "https://api.github.com/repos/bezumiya/GoLiveBypass/releases?per_page=20";
@@ -738,6 +740,12 @@ async function requestRelaunch(namespace: string | null): Promise<boolean> {
                     temporaryHostLauncher = await installFlatpakNetnsLauncher(flatpakSpawn, pkexec, launcher, uid);
                     command = flatpakSpawn;
                     spawnArgs = ["--host", pkexec, temporaryHostLauncher, ...launcherArgs];
+                } else if (isProcessNoNewPrivs()) {
+                    // NoNewPrivs=1 bloqueia o setuid do pkexec; delegar ao systemd --user executa com NoNewPrivs=0.
+                    const systemdRun = findSystemBinary("systemd-run");
+                    if (!systemdRun) throw new Error("The 'systemd-run' utility is missing. Relaunching with pkexec from this client (NoNewPrivs) needs systemd in the user session.");
+                    command = systemdRun;
+                    spawnArgs = systemdRunArgs(pkexec, [launcher, ...launcherArgs]);
                 } else {
                     command = pkexec;
                     spawnArgs = [launcher, ...launcherArgs];
