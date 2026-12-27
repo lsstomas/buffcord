@@ -1,6 +1,8 @@
 # Porting upstream updates
 
-How this bundle moves to a newer Equicord commit or a newer GoLiveBypass release. An AI agent follows it when the maintainer pastes the request from ImprovementsUpdater's **Copy request**, and a person can follow it by hand. A port ends in one commit, which reaches `main` only after the maintainer approves it: the bundle's adapted files, the new pins in [`upstream.json`](../upstream.json) and a commit message that is the port's record.
+How this bundle moves to a newer Equicord commit or a newer GoLiveBypass release. An AI agent follows it when the maintainer pastes the request from ImprovementsUpdater's **Copy request**, and a person can follow it by hand. **Most Equicord versions need no port.** Every day a robot (`.github/workflows/equicord.yml`) tests the newest one with `tools/robot.mjs`. When it passes every gate and changed none of the three replaced paths, the robot moves the pin on `main` by itself. The maintainer gets **Copy request** for the rest, and nothing while Equicord doesn't build on its own.
+
+A port ends in one commit, which reaches `main` only after the maintainer approves it: the bundle's adapted files, the new pins in [`upstream.json`](../upstream.json) and a commit message that is the port's record.
 
 A **port** brings every upstream change that touches this bundle into it, and a **verdict** is the decision recorded for each such change: ported, already equivalent, or kept local with the reason. A port is done when every change has a verdict, the Windows checklist has been applied to every change that runs on Windows, and every gate passes.
 
@@ -93,7 +95,7 @@ In an Equicord worktree at the pinned commit, after `pnpm install --frozen-lockf
 - `node scripts/<test>` for each `test*.mjs` in the bundle's `tests` folder;
 - `pnpm build`.
 
-In the bundle: `node tools/check.mjs`, `node tools/upstream.test.mjs`, `node tools/settings.test.mjs`, `node tools/record.test.mjs` and `node tools/privacy.test.mjs`. A gate that fails gets a fix and another full run. When it still fails, the port stops, and `main` stays as it was.
+In the bundle: `node tools/check.mjs`, `node tools/upstream.test.mjs`, `node tools/settings.test.mjs`, `node tools/record.test.mjs`, `node tools/robot.test.mjs` and `node tools/privacy.test.mjs`. A gate that fails gets a fix and another full run. When it still fails, the port stops, and `main` stays as it was.
 
 ## Record
 

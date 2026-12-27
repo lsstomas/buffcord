@@ -3,48 +3,112 @@
     --iu-strong: var(--text-strong, var(--header-primary, #f2f3f5));
     --iu-muted: var(--text-muted, #a5a7ad);
     --iu-line: var(--border-subtle, rgb(128 128 128 / 20%));
-    --iu-surface: rgb(128 128 128 / 16%);
+    --iu-tile: var(--background-base-lower, var(--background-secondary, #18181b));
+    --iu-surface: rgb(128 128 128 / 20%);
     --iu-brand: var(--brand-500, #5865f2);
     --iu-focus: var(--focus-primary, #00a8fc);
+    --iu-good: #5fc57f;
+    --iu-active: #a9b4ff;
+    --iu-bad: #ff8a8d;
 
     display: flex;
     flex-direction: column;
-    gap: 18px;
-    padding-bottom: 4px;
+    gap: 16px;
+    box-sizing: border-box;
+    width: min(400px, calc(100vw - 24px));
+    max-height: calc(100vh - 72px);
+    overflow: auto;
+    padding: 16px 20px 12px;
+    border: 1px solid var(--iu-line);
+    border-radius: 12px;
+    outline: none;
+    background: var(--background-surface-high, var(--background-floating, #27272d));
+    box-shadow: var(--shadow-high, 0 12px 32px rgb(0 0 0 / 50%));
     color: var(--iu-text);
-    font-size: 15px;
-    line-height: 1.45;
+    font-family: var(--font-primary);
+    font-size: 14px;
+    line-height: 20px;
 }
 
-.vc-iu-panel :is(p, h2, h3, ul, pre) { margin: 0; }
+/* Greens, lilacs and reds that keep their contrast on a white window. */
+.theme-light .vc-iu-panel {
+    --iu-good: #1a7a3c;
+    --iu-active: #4752c4;
+    --iu-bad: #c4282d;
+}
+
+.vc-iu-panel :is(p, h2, ul, pre) { margin: 0; }
 
 .vc-iu-panel ul {
     padding: 0;
     list-style: none;
 }
 
-.vc-iu-title {
-    margin-bottom: 6px !important;
+.vc-iu-head {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.vc-iu-head h2 {
     color: var(--iu-strong);
-    font-size: 28px;
+    font-size: 16px;
     font-weight: 700;
-    line-height: 1.15;
-    text-wrap: balance;
+    line-height: 22px;
 }
 
-.vc-iu-muted {
-    color: var(--iu-muted);
-    font-size: 14px;
+.vc-iu-word { font-weight: 600; }
+.vc-iu-good { color: var(--iu-good); }
+.vc-iu-active { color: var(--iu-active); }
+.vc-iu-quiet { color: var(--iu-muted); }
+.vc-iu-bad { color: var(--iu-bad); }
+
+.vc-iu-tiles {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
 }
 
-.vc-iu-label {
+.vc-iu-tile {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: space-between;
+    box-sizing: border-box;
+    min-height: 148px;
+    padding: 16px 8px;
+    border: 2px solid var(--iu-line);
+    border-radius: 10px;
+    background: var(--iu-tile);
+    text-align: center;
+}
+
+.vc-iu-tile-active { border-color: var(--iu-active); }
+.vc-iu-tile-bad { border-color: var(--iu-bad); }
+
+.vc-iu-name {
     color: var(--iu-strong);
-    font-size: 14px;
+    font-size: 15px;
     font-weight: 600;
 }
 
-.vc-iu-list li { padding: 9px 0; }
-.vc-iu-list li + li { border-top: 1px solid var(--iu-line); }
+.vc-iu-version {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+}
+
+.vc-iu-version strong { color: var(--iu-strong); font-weight: 600; }
+.vc-iu-version svg, .vc-iu-old, .vc-iu-muted { color: var(--iu-muted); }
+
+.vc-iu-text {
+    color: var(--iu-muted);
+    text-align: center;
+    text-wrap: balance;
+}
 
 .vc-iu-panel button {
     border: 0;
@@ -62,56 +126,82 @@
 }
 
 .vc-iu-panel .vc-iu-main {
-    position: relative;
-    display: grid;
-    place-items: center;
+    flex: none;
     width: 100%;
-    min-height: 50px;
-    overflow: hidden;
+    height: 40px;
+    margin-top: -4px;
+    padding: 0 12px;
     border-radius: 8px;
     background: var(--iu-surface);
     color: var(--iu-strong);
-    font-size: 16px;
+    font-size: 15px;
     font-weight: 600;
 }
 
 .vc-iu-panel .vc-iu-main-primary { background: var(--iu-brand); color: #fff; }
 .vc-iu-panel button.vc-iu-main:not(:disabled):hover { filter: brightness(0.9); }
 
-.vc-iu-main-busy > i {
-    position: absolute;
-    inset: 0 auto 0 0;
-    background: color-mix(in srgb, var(--iu-brand) 45%, transparent);
+/* As tall as the button it replaces, so nothing jumps. */
+.vc-iu-progress {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    justify-content: center;
+    gap: 8px;
+    height: 40px;
+    margin-top: -4px;
+}
+
+.vc-iu-bar {
+    height: 8px;
+    overflow: hidden;
+    border-radius: 4px;
+    background: var(--iu-surface);
+}
+
+.vc-iu-bar > i {
+    display: block;
+    height: 100%;
+    border-radius: 4px;
+    background: var(--iu-brand);
     transition: width 0.4s ease-out;
 }
 
-.vc-iu-main-busy > span { position: relative; }
+.vc-iu-step {
+    display: flex;
+    justify-content: space-between;
+    color: var(--iu-muted);
+    font-variant-numeric: tabular-nums;
+}
 
-.vc-iu-foot {
+.vc-iu-links {
     display: flex;
     flex-wrap: wrap;
-    gap: 4px 16px;
+    justify-content: center;
+    gap: 0 20px;
     margin-top: -8px;
 }
 
-.vc-iu-grow { flex-grow: 1; }
-
 .vc-iu-panel .vc-iu-link {
     padding: 6px 0;
-    color: var(--text-link, #9ba8ff);
-    font-size: 14px;
+    color: var(--iu-muted);
+    font-size: 13px;
 }
 
-.vc-iu-panel .vc-iu-link:hover { text-decoration: underline; }
+.vc-iu-panel .vc-iu-link:is(:hover, [aria-expanded="true"]) { color: var(--iu-strong); }
+
+.vc-iu-list li { padding: 8px 0; }
+.vc-iu-list li + li { border-top: 1px solid var(--iu-line); }
 
 .vc-iu-earlier li {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 12px;
-    min-height: 48px;
-    border-top: 1px solid var(--iu-line);
+    min-height: 44px;
 }
+
+.vc-iu-earlier li + li { border-top: 1px solid var(--iu-line); }
 
 .vc-iu-panel .vc-iu-small {
     min-height: 32px;
@@ -119,7 +209,6 @@
     border-radius: 8px;
     background: var(--iu-surface);
     color: var(--iu-strong);
-    font-size: 14px;
     font-weight: 500;
 }
 
@@ -140,6 +229,7 @@
     background: rgb(0 0 0 / 22%);
     font-family: var(--font-code, monospace);
     font-size: 12px;
+    line-height: 18px;
     white-space: pre-wrap;
 }
 
@@ -147,13 +237,13 @@
     padding: 8px 12px;
     border-radius: 8px;
     background: rgb(242 63 67 / 14%);
-    font-size: 14px;
 }
 
-.vc-iu-icon-busy { color: var(--brand-360, #a5adff); }
-.vc-iu-icon-pending .vc-iu-icon-dot { fill: var(--status-danger, #f23f43); }
-.vc-iu-icon-alert .vc-iu-icon-dot { fill: var(--status-warning, #f0b232); }
+.vc-iu-icon-dot { fill: #8f9bff; }
+.vc-iu-icon-alert .vc-iu-icon-dot { fill: var(--status-danger, #f0686c); }
+.vc-iu-icon-busy .vc-iu-icon-track { opacity: 0.35; }
+.vc-iu-icon-ring { stroke: #8f9bff; transition: stroke-dasharray 0.4s ease-out; }
 
 @media (prefers-reduced-motion: reduce) {
-    .vc-iu-main-busy > i { transition: none; }
+    .vc-iu-bar > i, .vc-iu-icon-ring { transition: none; }
 }

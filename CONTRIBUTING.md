@@ -13,7 +13,7 @@ src/        Mirrors Equicord's src folder, so it can be copied straight over
 patches/    The change to LastOnlineTracker
 settings/   My plugin options, without personal data
 tests/      Tests, which run from Equicord's scripts folder
-tools/      Maintainer tools for syncing, privacy checks, pins and build records
+tools/      Maintainer tools for syncing, privacy checks, pins, build records and the Equicord robot
 docs/       Guides for installing and porting, and the spec for updates
 upstream.json  The Equicord commit and GoLiveBypass release this bundle was validated on
 install.mjs Installs everything into an Equicord source, and turns the bundle on

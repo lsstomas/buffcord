@@ -10,7 +10,7 @@ A bundle of plugins for Equicord, a Discord client mod. Every user's PC builds a
 
 ## Rules for every change
 
-- **`main` waits for the maintainer.** Work on a branch, show the result, and push to `main` after an explicit yes.
+- **`main` waits for the maintainer.** Work on a branch, show the result, and push to `main` after an explicit yes. The one exception is the robot in `.github/workflows/equicord.yml`, which moves only the Equicord pin, and only after every check passed.
 - **The repository is public.** Discord IDs, names, logs, `settings.json`, server names and accounts stay on the maintainer's machine. A security finding goes to the maintainer in the conversation, never to an issue, a pull request or a commit.
 - **The commit message reaches users.** ImprovementsUpdater shows it before they install. When a change is visible to them, start the body with a `For you:` list of up to three short lines in plain words; otherwise it shows the subject.
 - **Text users read is in English**, short, and says what to do next.

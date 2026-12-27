@@ -21,11 +21,20 @@ export interface Project {
     running: VersionRef | null;
 }
 
+/**
+ * What the robot (tools/robot.mjs) found when it tested this Equicord with the bundle: it's on main, it needs a port,
+ * or Equicord itself doesn't build. "unknown" when no robot tested it, so a port has to find out.
+ */
+export type Verdict = "ready" | "port" | "broken" | "unknown";
+
 export interface Overview {
     checkedAt: string;
     equicord: Project & {
         /** The bundle's plugins that replace files changed upstream since the pinned commit. Null when GitHub didn't say. */
         touched: string[] | null;
+        verdict: Verdict;
+        /** The check that failed in the robot's test, by its id. */
+        failed: string | null;
     };
     goLiveBypass: Project;
     mainCommit: string;
@@ -111,19 +120,62 @@ export function touchedBy(files: unknown): string[] | null {
     return touched.length < REPLACED.length && files.length >= COMPARE_MAX_FILES ? null : touched;
 }
 
+/** The robot's last test, from status.json on the upstream-status branch. */
+export interface RobotReport {
+    checkedAt: string;
+    /** The Equicord commit main pinned when the robot ran. */
+    pinned: string;
+    equicord: VersionRef;
+    verdict: Verdict;
+    touched: string[];
+    failed: string | null;
+}
+
+/** The robot runs every day. After this long without a word it's off, and the plugin looks at Equicord by itself. */
+const ROBOT_SILENT_MS = 3 * 24 * 60 * 60 * 1000;
+
+const COMMIT = /^[0-9a-f]{40}$/;
+
+export function robotReport(json: unknown, now: number): RobotReport | null {
+    const report = json as any, equicord = report?.equicord;
+    const checked = Date.parse(report?.checkedAt);
+    if (!(now - checked < ROBOT_SILENT_MS)) return null;
+    if (!COMMIT.test(report.pinned) || !COMMIT.test(equicord?.commit) || !["ready", "port", "broken"].includes(report.verdict)) return null;
+    return {
+        checkedAt: report.checkedAt,
+        pinned: report.pinned,
+        equicord: { version: equicordVersion(equicord.version), commit: equicord.commit },
+        verdict: report.verdict,
+        touched: REPLACED.map(([plugin]) => plugin).filter(plugin => Array.isArray(report.touched) && report.touched.includes(plugin)),
+        failed: typeof report.failed === "string" ? report.failed : null
+    };
+}
+
+type EquicordNews = Pick<Overview["equicord"], "upstream" | "touched" | "verdict" | "failed">;
+
+/** What the robot's report says about Equicord. Once main moved past what the robot tested against, the report is old news. */
+export function newsFrom(report: RobotReport, main: VersionRef | null): EquicordNews {
+    if (report.pinned !== main?.commit) return { upstream: main, touched: [], verdict: "ready", failed: null };
+    return { upstream: report.equicord, touched: report.touched, verdict: report.verdict, failed: report.failed };
+}
+
 export interface Needs {
-    /** Upstream has an Equicord that main doesn't. */
+    /** Upstream has an Equicord that main doesn't, and bringing it takes a port. */
     equicord: boolean;
     /** Upstream has a GoLiveBypass release that main doesn't. */
     goLiveBypass: boolean;
+    /** Upstream has an Equicord that doesn't build even without the bundle: only Equicord can fix it. */
+    broken: boolean;
     /** Main has something the running build doesn't: an update builds it. */
     update: boolean;
 }
 
 export function needsOf({ equicord, goLiveBypass, commits }: Overview): Needs {
     const latest = goLiveBypass.upstream?.version, pinned = goLiveBypass.main?.version;
+    const ahead = !!equicord.upstream?.commit && !!equicord.main?.commit && equicord.upstream.commit !== equicord.main.commit;
     return {
-        equicord: !!equicord.upstream?.commit && !!equicord.main?.commit && equicord.upstream.commit !== equicord.main.commit,
+        equicord: ahead && (equicord.verdict === "port" || equicord.verdict === "unknown"),
+        broken: ahead && equicord.verdict === "broken",
         goLiveBypass: isStableRelease(latest) && isStableRelease(pinned) && compareReleases(latest, pinned) > 0,
         update: commits.length > 0
     };

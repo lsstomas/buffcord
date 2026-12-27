@@ -1,0 +1,83 @@
+# Tests Equicord's newest version with buffcord every day. When everything passes, main moves to it and ImprovementsUpdater
+# offers Install. Otherwise the plugin tells the maintainer a port is needed, or that Equicord itself is broken.
+name: Equicord
+
+on:
+  schedule:
+    - cron: "23 8 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  look:
+    name: Look for a new version
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      main: ${{ steps.main.outputs.commit }}
+      candidate: ${{ steps.look.outputs.candidate }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - id: main
+        run: echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - id: look
+        run: node tools/robot.mjs look "$RUNNER_TEMP/equicord"
+
+  # Runs Equicord's code, so it can only read, and it holds no credentials.
+  test:
+    name: Test it with buffcord
+    needs: look
+    if: fromJSON(needs.look.outputs.candidate).test
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    outputs:
+      result: ${{ steps.test.outputs.result }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.look.outputs.main }}
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: git clone --quiet --filter=blob:none --no-checkout https://github.com/Equicord/Equicord.git "$RUNNER_TEMP/equicord"
+      - id: test
+        env:
+          CANDIDATE: ${{ needs.look.outputs.candidate }}
+        run: node tools/robot.mjs test "$RUNNER_TEMP/equicord"
+
+  # Writes to this repository, so it runs nothing from Equicord.
+  publish:
+    name: Publish the answer
+    needs: [look, test]
+    if: ${{ !cancelled() && needs.look.result == 'success' && (needs.test.result == 'success' || needs.test.result == 'skipped') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.look.outputs.main }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - env:
+          CANDIDATE: ${{ needs.look.outputs.candidate }}
+          RESULT: ${{ needs.test.outputs.result }}
+        run: node tools/robot.mjs publish

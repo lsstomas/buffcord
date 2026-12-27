@@ -73,7 +73,7 @@ On Linux and macOS, steps 3 to 8 are the same with that system's paths. `pnpm in
 
 ## Verify
 
-- ImprovementsUpdater's icon appears in Discord's top bar. Its window says **You're up to date**, or which Equicord or GoLiveBypass is out, and **Check again** finishes in a few seconds.
+- ImprovementsUpdater's icon appears in Discord's top bar. Its window says **Up to date**, or which of Equicord and GoLiveBypass has something new, and **Check again** finishes in a few seconds.
 - The tray menu has no **Update Equicord**, and Equicord's settings have no Updater tab.
 - The radar icon appears in Discord's top bar and opens the ActivityTracker dashboard.
 - VoiceChannelFinder highlights matching channels in a server's sidebar. **Empty** with **Hide non-matching voice channels** removes occupied voice channels.

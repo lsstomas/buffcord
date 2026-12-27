@@ -52,7 +52,7 @@ buffcord is a bundle of 13 plugins for [Equicord](https://github.com/Equicord/Eq
 
 | Plugin | What it does | Origin |
 |---|---|---|
-| **ImprovementsUpdater** | An icon in the top bar opens a window that says whether there's something new, installs it with one click and goes back to an earlier version. Windows only | Original |
+| **ImprovementsUpdater** | An icon in the top bar shows whether Equicord or GoLiveBypass has something new, installs it with one click and goes back to an earlier version. Windows only | Original |
 
 Fake modes are controlled from the eye button next to the camera inside a call. It opens a Discord menu with a checkbox and an icon for each mode, and the button stays highlighted while any mode is on. Errors show under the mode in the menu. Screen share shows "Waiting for Discord" until Discord confirms it, and can be cancelled while waiting. Fake Deafen first mutes the real microphone; you can then control it normally. The old microphone, deafen and camera menu entries have been removed.
 
@@ -94,14 +94,16 @@ node buffcord/install.mjs --enable
 
 ## Updating
 
-On Windows, **ImprovementsUpdater** adds an icon to Discord's top bar, beside GoLiveBypass's shield. A dot means there's something to do. Its window says one thing at a time, with one button for the next step:
+On Windows, **ImprovementsUpdater** adds an icon to Discord's top bar, beside GoLiveBypass's shield. A dot means there's something to do. It opens a small window with the state of each part, Equicord and GoLiveBypass, and one button for the next step:
 
 - **Install** appears when this repository has a new version. It builds and tests it in the background, then asks you to restart Discord.
 - **Earlier versions** lists your last three, so you can go back to one that worked.
 
-When Equicord or GoLiveBypass releases something new, this bundle has to be adjusted to it first. The window tells you it's out, and the dot appears once you can install it. You need no server and no AI subscription.
+Every day a robot on GitHub tests Equicord's newest version with this bundle. When everything passes, it's published here and **Install** appears. **Needs adjusting** means the bundle has to change first, and **Waiting for a fix** means that Equicord version is broken by itself. A new GoLiveBypass is always adjusted by hand. You need no server and no AI subscription.
 
-**If you maintain this bundle or a fork**, turn on the maintainer option in ImprovementsUpdater's settings. The window then shows what a new upstream may break, and **Copy request** gives you the text to paste into your own AI agent. The agent follows [docs/porting.md](docs/porting.md) and stops for your approval before anything reaches `main`. In a fork, change the repository's address in `native.ts` and `store.ts` of `src/userplugins/improvementsUpdater`.
+What the robot publishes was tested, but nobody read it. If something in Discord looks wrong after an update, go back through **Earlier versions**.
+
+**If you maintain this bundle or a fork**, turn on the maintainer option in ImprovementsUpdater's settings. The icon then gets a dot when something needs adjusting, the window lists what it may break, and **Copy request** gives you the text to paste into your own AI agent. The agent follows [docs/porting.md](docs/porting.md) and stops for your approval before anything reaches `main`. In a fork, change the repository's address in `native.ts` and `store.ts` of `src/userplugins/improvementsUpdater`, and turn on the **Equicord** workflow in the Actions tab.
 
 Equicord's own updater is built out, because it would replace these builds.
 

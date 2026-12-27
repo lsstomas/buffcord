@@ -43,7 +43,10 @@ function linesOf({ subject, body }: Commit): string[] {
     return [text.charAt(0).toUpperCase() + text.slice(1)];
 }
 
+/** Only names versions, such as "Equicord 1.15.23.0": the window already shows them. */
+const VERSIONS_ONLY = /^((Equicord|GoLiveBypass) v?[\d.]+(, |$))+$/;
+
 export function whatsNew(commits: Commit[], max = 4): string[] {
-    const lines = [...new Set(commits.flatMap(linesOf))];
+    const lines = [...new Set(commits.flatMap(linesOf))].filter(line => !VERSIONS_ONLY.test(line));
     return lines.length > max ? [...lines.slice(0, max - 1), `${lines.length - max + 1} more changes`] : lines;
 }

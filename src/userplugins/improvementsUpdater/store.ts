@@ -4,8 +4,8 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
-// What the header icon and the modal show, shared by both: the last check, the update on this PC and the builds.
-// Status is polled while an update runs or the modal is open.
+// What the icon and its window show, shared by both: the last check, the update on this PC and the builds.
+// Status is polled while an update runs or the window is open.
 import { plugins } from "@api/PluginManager";
 import { Settings, SettingsStore } from "@api/Settings";
 import { copyWithToast } from "@utils/discord";
@@ -31,11 +31,12 @@ export interface UpdaterState {
     actionError: string | null;
     /** When the failed update the user moved on from started. */
     dismissedJob: string | null;
+    /** The window under the icon is open. */
+    open: boolean;
 }
 
-let state: UpdaterState = { supported: false, overview: null, status: null, checking: false, checkError: null, actionError: null, dismissedJob: null };
+let state: UpdaterState = { supported: false, overview: null, status: null, checking: false, checkError: null, actionError: null, dismissedJob: null, open: false };
 const listeners = new Set<() => void>();
-let modalsOpen = 0;
 let poll: ReturnType<typeof setTimeout> | null = null;
 
 function set(patch: Partial<UpdaterState>) {
@@ -53,13 +54,13 @@ export function useUpdaterState() {
 }
 
 export const viewOfState = (current: UpdaterState): View =>
-    viewOf({ ...current, maintainer: settings.store.maintainer, skipped: settings.store.skipped });
+    viewOf({ ...current, maintainer: settings.store.maintainer, skipped: settings.store.skipped, now: Date.now() });
 
 function schedule() {
     if (poll) clearTimeout(poll);
     poll = null;
     const busy = state.status?.job?.state === "running";
-    if (busy || modalsOpen) poll = setTimeout(refreshStatus, busy ? 1500 : 5000);
+    if (busy || state.open) poll = setTimeout(refreshStatus, busy ? 1500 : 5000);
 }
 
 export async function refreshStatus() {
@@ -108,15 +109,18 @@ export async function init() {
     await refreshStatus();
 }
 
-export function modalOpened() {
-    modalsOpen++;
+export const toggleUpdates = () => set({ open: !state.open });
+export const closeUpdates = () => set({ open: false });
+export const openUpdates = () => set({ open: true });
+
+export function popoutOpened() {
     const stale = !state.overview || Date.now() - Date.parse(state.overview.checkedAt) > 5 * 60 * 1000;
     if (stale && state.status?.job?.state !== "running") void check();
     else void refreshStatus();
 }
 
-export function modalClosed() {
-    modalsOpen = Math.max(0, modalsOpen - 1);
+export function popoutClosed() {
+    set({ open: false });
     schedule();
 }
 
@@ -145,6 +149,7 @@ export function restartInto(build: BuildInfo | null, asked = false) {
         relaunch();
     };
     if (asked || !SelectedChannelStore.getVoiceChannelId()) return void restart();
+    closeUpdates();
     Alerts.show({
         title: "Restart Discord?",
         body: "You're in a call. Restarting quits Discord completely and leaves the call.",
@@ -162,5 +167,7 @@ export async function switchBuild(name: string) {
         if (result.ok) target = result.value.builds.find(build => build.name === name) ?? null;
         return result;
     });
-    if (ok && state.status && name !== state.status.running.name) restartInto(target, true);
+    // The window closed for the confirmation, and it's where the error shows.
+    if (!ok) openUpdates();
+    else if (state.status && name !== state.status.running.name) restartInto(target, true);
 }

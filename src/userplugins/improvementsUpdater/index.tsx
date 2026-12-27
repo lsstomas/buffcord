@@ -4,27 +4,19 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
-import { HeaderBarButton } from "@api/HeaderBar";
 import { Logger } from "@utils/Logger";
 import definePlugin from "@utils/types";
 
-import { iconFor, IconIdle, TONE_LABEL } from "./icons";
+import { IconIdle } from "./icons";
 import { settings } from "./settings";
-import { check, init, Native, stopPolling, useUpdaterState, viewOfState } from "./store";
-import { openUpdates } from "./UpdatesModal";
+import { check, closeUpdates, init, Native, openUpdates, stopPolling } from "./store";
+import { UpdatesButton } from "./UpdatesPopout";
 
 const CHECK_EVERY_MS = 12 * 60 * 60 * 1000;
 const FIRST_CHECK_AFTER_MS = 30 * 1000;
 const logger = new Logger("ImprovementsUpdater");
 
 let timers: ReturnType<typeof setTimeout>[] = [];
-
-function UpdatesButton() {
-    const state = useUpdaterState();
-    settings.use(["maintainer"]);
-    const { tone } = viewOfState(state);
-    return <HeaderBarButton onClick={openUpdates} tooltip={`Updates: ${TONE_LABEL[tone]}`} aria-label={`Updates, ${TONE_LABEL[tone]}`} icon={iconFor(tone)} />;
-}
 
 async function checkInBackground() {
     try {
@@ -68,6 +60,7 @@ export default definePlugin({
     stop() {
         timers.forEach(clearTimeout);
         timers = [];
+        closeUpdates();
         stopPolling();
     }
 });

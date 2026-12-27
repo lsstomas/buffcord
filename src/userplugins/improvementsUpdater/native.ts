@@ -9,9 +9,11 @@ import { app, IpcMainInvokeEvent, shell } from "electron";
 import { basename, dirname, join, resolve } from "path";
 
 import { Exec, Status, Updater } from "./engine/updater";
-import { equicordVersion, latestStableRelease, Overview, parseLsRemote, touchedBy, VersionRef } from "./engine/versions";
+import { equicordVersion, latestStableRelease, newsFrom, Overview, parseLsRemote, robotReport, touchedBy, VersionRef } from "./engine/versions";
 
 const BUNDLE_URL = "https://github.com/lsstomas/buffcord.git";
+/** What the robot found on the newest Equicord (.github/workflows/equicord.yml). */
+const ROBOT_STATUS_URL = "https://raw.githubusercontent.com/lsstomas/buffcord/upstream-status/status.json";
 const EQUICORD_URL = "https://github.com/Equicord/Equicord.git";
 const EQUICORD_REPO = "Equicord/Equicord";
 const GO_LIVE_BYPASS_URL = "https://github.com/bezumiya/GoLiveBypass.git";
@@ -95,15 +97,24 @@ async function lsRemote(url: string, ...refs: string[]) {
     return parseLsRemote(result.stdout);
 }
 
-async function equicordUpstream(pinned: string | null): Promise<{ ref: VersionRef; touched: string[] | null; }> {
+type EquicordNews = Omit<Overview["equicord"], "main" | "running">;
+
+/** Equicord as the robot last tested it. Without a robot, its newest commit, which nobody tested. */
+async function equicordUpstream(main: VersionRef | null): Promise<EquicordNews> {
+    // Only a missing file means there's no robot. When GitHub just doesn't answer, neither does Equicord.
+    const response = await fetch(ROBOT_STATUS_URL);
+    if (!response.ok && response.status !== 404) throw new Error(`${ROBOT_STATUS_URL} answered ${response.status}`);
+    const report = response.ok ? robotReport(await response.json(), Date.now()) : null;
+    if (report) return newsFrom(report, main);
+
+    const pinned = main?.commit ?? null;
     const commit = (await lsRemote(EQUICORD_URL, "refs/heads/main")).get("refs/heads/main");
     if (!commit) throw new Error("Equicord has no main branch");
     const [pkg, compare] = await Promise.all([
         fetchJson(`https://raw.githubusercontent.com/${EQUICORD_REPO}/${commit}/package.json`).catch(() => null),
         pinned && pinned !== commit ? fetchJson(`https://api.github.com/repos/${EQUICORD_REPO}/compare/${pinned}...${commit}`, GITHUB_HEADERS).catch(() => null) : null
     ]);
-    const touched = pinned === commit ? [] : touchedBy(compare?.files);
-    return { ref: { version: equicordVersion(pkg?.version), commit }, touched };
+    return { upstream: { version: equicordVersion(pkg?.version), commit }, touched: pinned === commit ? [] : touchedBy(compare?.files), verdict: "unknown", failed: null };
 }
 
 /** GoLiveBypass's newest stable release: GitHub's "latest", else the highest release tag. */
@@ -120,14 +131,14 @@ export function check(_: IpcMainInvokeEvent): Promise<Result<Overview>> {
     return attempt(async () => {
         const local = await getUpdater().check();
         const [equicord, goLiveBypass] = await Promise.all([
-            equicordUpstream(local.mainPins?.equicord.commit ?? null).catch(() => null),
+            equicordUpstream(local.mainPins?.equicord ?? null).catch((): EquicordNews => ({ upstream: null, touched: null, verdict: "unknown", failed: null })),
             goLiveBypassLatest().catch(() => null)
         ]);
         return {
             checkedAt: local.checkedAt,
             mainCommit: local.mainCommit,
             commits: local.commits,
-            equicord: { upstream: equicord?.ref ?? null, main: local.mainPins?.equicord ?? null, running: local.runningPins?.equicord ?? null, touched: equicord?.touched ?? null },
+            equicord: { ...equicord, main: local.mainPins?.equicord ?? null, running: local.runningPins?.equicord ?? null },
             goLiveBypass: { upstream: goLiveBypass ? { version: goLiveBypass, commit: null } : null, main: local.mainPins?.goLiveBypass ?? null, running: local.runningPins?.goLiveBypass ?? null }
         };
     });
