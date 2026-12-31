@@ -1,13 +1,13 @@
 {
-    "checkedAt": "2026-12-30T16:20:03.373Z",
+    "checkedAt": "2026-12-31T16:34:24.839Z",
     "pinned": "6a38b133335aba16035b20e24d66469a5f7c9699",
     "equicord": {
-        "commit": "3da8577e4f10acaf1a170c0e4b2bcac9771b7f47",
-        "version": "1.15.23.0"
+        "commit": "47f43a596c07a44da8d99e457960f0e705c2e516",
+        "version": "1.15.23.4"
     },
-    "verdict": "broken",
+    "verdict": "port",
     "touched": [
         "VoiceChannelLog"
     ],
-    "failed": "install"
+    "failed": null
 }
